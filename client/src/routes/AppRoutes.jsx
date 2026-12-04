@@ -3,6 +3,8 @@ import Navbar from '../components/common/Navbar';
 import HomePage from '../pages/HomePage';
 import DashboardPage from '../pages/DashboardPage';
 import ReportsPage from '../pages/ReportsPage';
+import ReportCoralPage from '../pages/ReportCoralPage';
+import ProtectedRoute from '../components/common/ProtectedRoute';
 import LoginPage from '../pages/LoginPage';
 import RegisterPage from '../pages/RegisterPage';
 import NotFoundPage from '../pages/NotFoundPage';
@@ -15,6 +17,14 @@ export default function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/reports/density" element={<ReportsPage />} />
+        <Route
+          path="/report-coral"
+          element={
+            <ProtectedRoute>
+              <ReportCoralPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="*" element={<NotFoundPage />} />

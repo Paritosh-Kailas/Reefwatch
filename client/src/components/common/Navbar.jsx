@@ -5,6 +5,7 @@ const links = [
   { to: '/', label: 'Home' },
   { to: '/dashboard', label: 'Global pollution map' },
   { to: '/reports/density', label: 'Density report' },
+  { to: '/report-coral', label: 'Report a coral' },
 ];
 
 export default function Navbar() {

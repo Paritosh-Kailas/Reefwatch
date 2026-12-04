@@ -5,13 +5,15 @@ import {
   TileLayer,
   Circle,
   CircleMarker,
+  Marker,
   Popup,
   Tooltip,
   useMap,
 } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
+import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { getPollutionMap } from '../../api/pollutionApi';
+import { getCommunityCorals, getPollutionMap } from '../../api/pollutionApi';
 import CoralReefLayer from './CoralReefLayer';
 
 // ============================================================
@@ -73,6 +75,23 @@ const DEMO_HOTSPOTS = [
   { id: 'demo-15', name: 'Oahu, Hawaii', lat: 21.4, lng: -157.8, score: 50, count: 6 },
   { id: 'demo-16', name: 'Tuamotu, French Polynesia', lat: -17.5, lng: -145.0, score: 28, count: 3 },
 ];
+
+const HEALTH_BADGE = {
+  healthy: '#22c55e',
+  bleached: '#facc15',
+  diseased: '#f97316',
+  dead: '#ef4444',
+};
+
+const coralPhotoIcon = (health) =>
+  L.divIcon({
+    className: 'community-coral-marker',
+    html: `<div style="width:22px;height:22px;border-radius:9999px;background:${
+      HEALTH_BADGE[health] || '#2dd4bf'
+    };border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,.55)">📷</div>`,
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+  });
 
 const REFRESH_MS = 90_000; // 90 seconds; paused when tab is hidden
 
@@ -153,6 +172,18 @@ export default function MarineMapView({
   const [highlightNearPollution, setHighlightNearPollution] = useState(true);
   const [reefStatus, setReefStatus] = useState({ loading: false, count: 0, zoomHint: false, error: '' });
   const [panelOpen, setPanelOpen] = useState(true);
+  const [communityCorals, setCommunityCorals] = useState([]);
+
+  const loadCommunityCorals = useCallback(async () => {
+    try {
+      const { data } = await getCommunityCorals();
+      if (Array.isArray(data?.data)) {
+        setCommunityCorals(data.data);
+      }
+    } catch {
+      // Community photos optional; keep existing list
+    }
+  }, []);
 
   // Fetch pollution data (forceRefresh=true bypasses server cache)
   const load = useCallback(async (forceRefresh = false) => {
@@ -221,16 +252,19 @@ export default function MarineMapView({
   // Initial load and visibility-aware automatic refresh
   useEffect(() => {
     load(false);
+    loadCommunityCorals();
 
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         load(false);
+        loadCommunityCorals();
       }
     }, REFRESH_MS);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         load(false);
+        loadCommunityCorals();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -239,7 +273,7 @@ export default function MarineMapView({
       clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [load]);
+  }, [load, loadCommunityCorals]);
 
   // Filter hotspots
 
@@ -416,6 +450,43 @@ export default function MarineMapView({
               </Fragment>
             );
           })}
+          </MarkerClusterGroup>
+        )}
+
+        {/* COMMUNITY CORAL PHOTO MARKERS */}
+        {showCommunityPhotos && communityCorals.length > 0 && (
+          <MarkerClusterGroup chunkedLoading>
+            {communityCorals.map((obs) => (
+              <Marker
+                key={`obs-${obs.id}`}
+                position={[obs.lat, obs.lng]}
+                icon={coralPhotoIcon(obs.health)}
+              >
+                <Tooltip direction="top">
+                  📷 {obs.species_name || 'Coral observation'} ({obs.health})
+                </Tooltip>
+                <Popup minWidth={220}>
+                  <div className="space-y-1.5 text-slate-800">
+                    {obs.image_url && (
+                      <img
+                        src={obs.image_url}
+                        alt={obs.species_name || 'Community coral observation'}
+                        className="h-32 w-full rounded-lg object-cover"
+                      />
+                    )}
+                    <p className="text-sm font-bold">{obs.species_name || 'Unidentified coral'}</p>
+                    <p className="text-xs">
+                      Health: <strong className="capitalize">{obs.health}</strong>
+                      {obs.depth_m != null && ` · Depth: ${obs.depth_m}m`}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {obs.observation_date || ''} · By {obs.uploader_name || 'Community Diver'}
+                    </p>
+                    {obs.notes && <p className="text-xs text-slate-600">{obs.notes}</p>}
+                  </div>
+                </Popup>
+              </Marker>
+            ))}
           </MarkerClusterGroup>
         )}
       </MapContainer>
