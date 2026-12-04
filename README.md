@@ -12,19 +12,20 @@ Reefwatch is a React + Express application for exploring marine microplastics ob
 | `/dashboard` | Multi-layer global map: NOAA NCEI microplastics hotspots, toggleable UNEP-WCMC coral reef polygons (with ≤50 km high-pollution highlight), community coral photos, and species OBIS overlay | Live-fetched archived NOAA observations + UNEP-WCMC ArcGIS + Supabase community photos |
 | `/species` | Searchable coral species catalog (Scleractinia) with family/genus filters and pagination | Live-proxied from WoRMS, OBIS and GBIF |
 | `/species/:aphiaId` | Species taxonomy, GBIF photos, OBIS occurrence map, and "View on global map" link | Live-proxied from WoRMS, OBIS and GBIF |
-| `/report-coral` | Protected geotagged coral photo upload (EXIF GPS extraction + stripping, browser geolocation, draggable mini-map) | Stored in Supabase Storage + Postgres (RLS) |
+| `/report-coral` | Protected geotagged coral photo upload (EXIF GPS extraction + stripping, browser geolocation, draggable mini-map) | Stored in MongoDB (`CommunityCoral`) or Cloudinary |
 | `/reports/density` | Reef density summary, searchable/filterable table and CSV export | Illustrative sample data from the current density controller |
 | `/login`, `/register` | Authentication pages wired to Express JWT auth | MongoDB-backed user accounts |
 
-### Supabase Setup (for `/report-coral` community uploads)
+### MongoDB Setup (for Auth & `/report-coral` Community Uploads)
 
-1. Create a free project at [supabase.com](https://supabase.com).
-2. Open the **SQL Editor** and run [`server/supabase/schema.sql`](server/supabase/schema.sql) to create the `coral_observations` table, Row Level Security (RLS) policies, and the `coral-photos` public storage bucket.
-3. Add these environment variables to `server/.env` (and Render/Vercel):
-   - `SUPABASE_URL` — Project URL from Supabase Settings → API
-   - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-side only; never expose to the browser)
-   - `SUPABASE_CORAL_BUCKET=coral-photos`
-   - `AUTO_APPROVE_CORAL_UPLOADS=false` (set `true` to publish uploads immediately without admin review, or use `PATCH /api/community-corals/:id/moderate`)
+1. Create a free cluster at [mongodb.com/atlas](https://www.mongodb.com/atlas) (or use local MongoDB).
+2. In Atlas **Network Access**, allow `0.0.0.0/0` so Render can connect.
+3. Add these environment variables to `server/.env` and **Render**:
+   - `MONGO_URI` — your MongoDB Atlas connection string
+   - `JWT_SECRET` — a long random string for signing login tokens
+   - `CLIENT_URL` — `https://reefwatch-self.vercel.app`
+   - `AUTO_APPROVE_CORAL_UPLOADS=true` (optional: set `true` so uploaded coral photos appear on the map immediately; `false` holds them as `pending` until admin approval)
+   - *(Optional)* `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` — if omitted, EXIF-stripped images are stored directly in MongoDB and served from `/api/community-corals/:id/image`.
 
 ### Data Sources & Attributions
 

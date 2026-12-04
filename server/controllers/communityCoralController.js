@@ -1,10 +1,12 @@
 /**
- * Community Coral Observations Controller
- * Stores geotagged coral photos in Supabase Storage + Postgres (with RLS),
- * strips EXIF metadata server-side, validates MIME/size, and rate-limits per user.
+ * Community Coral Observations Controller (MongoDB-backed)
+ * Stores geotagged coral observations directly in MongoDB (CommunityCoral model).
+ * Images are EXIF-stripped server-side and stored either in Cloudinary (if configured)
+ * or directly as a Buffer in MongoDB served via GET /api/community-corals/:id/image.
  */
-const crypto = require('crypto');
-const { supabase, CORAL_BUCKET } = require('../config/supabase');
+const mongoose = require('mongoose');
+const CommunityCoral = require('../models/CommunityCoral');
+const cloudinary = require('../config/cloudinary');
 const ApiError = require('../utils/apierror');
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -26,12 +28,22 @@ const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 function checkRateLimit(userId) {
   const now = Date.now();
   const prev = (uploadTimestamps.get(userId) || []).filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
-  if (prev.length >= RATE_LIMIT_MAX) {
-    return false;
-  }
+  if (prev.length >= RATE_LIMIT_MAX) return false;
   prev.push(now);
   uploadTimestamps.set(userId, prev);
   return true;
+}
+
+function isDbReady() {
+  return mongoose.connection.readyState === 1;
+}
+
+function isCloudinaryConfigured() {
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
+  return (
+    Boolean(CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET) &&
+    !CLOUDINARY_CLOUD_NAME.startsWith('your_')
+  );
 }
 
 /**
@@ -39,14 +51,10 @@ function checkRateLimit(userId) {
  * so private GPS/camera metadata is never stored publicly.
  */
 function stripExifFromBuffer(buffer, mimeType) {
-  if (!mimeType.includes('jpeg') && !mimeType.includes('jpg')) {
-    return buffer;
-  }
-  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
-    return buffer;
-  }
+  if (!mimeType.includes('jpeg') && !mimeType.includes('jpg')) return buffer;
+  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return buffer;
 
-  const chunks = [buffer.subarray(0, 2)]; // SOI
+  const chunks = [buffer.subarray(0, 2)];
   let offset = 2;
 
   while (offset + 4 <= buffer.length) {
@@ -55,7 +63,6 @@ function stripExifFromBuffer(buffer, mimeType) {
       break;
     }
     const marker = buffer[offset + 1];
-    // SOS (Start of Scan) or EOI -> copy remainder verbatim
     if (marker === 0xda || marker === 0xd9) {
       chunks.push(buffer.subarray(offset));
       break;
@@ -65,7 +72,6 @@ function stripExifFromBuffer(buffer, mimeType) {
       chunks.push(buffer.subarray(offset));
       break;
     }
-    // Skip APP1 (0xE1 - EXIF/XMP) and APP13 (0xED - IPTC)
     if (marker !== 0xe1 && marker !== 0xed) {
       chunks.push(buffer.subarray(offset, offset + 2 + segmentLength));
     }
@@ -75,43 +81,73 @@ function stripExifFromBuffer(buffer, mimeType) {
   return Buffer.concat(chunks);
 }
 
+function uploadBufferToCloudinary(buffer) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: 'reefwatch/community-corals', resource_type: 'image' },
+      (err, result) => {
+        if (err) return reject(err);
+        return resolve({ url: result.secure_url, publicId: result.public_id });
+      }
+    );
+    stream.end(buffer);
+  });
+}
+
+function serializeObservation(doc, req) {
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  const imageUrl = doc.imageUrl || `${baseUrl}/api/community-corals/${doc._id}/image`;
+  return {
+    id: String(doc._id),
+    user_id: String(doc.userId),
+    uploader_name: doc.uploaderName,
+    image_url: imageUrl,
+    lat: doc.lat,
+    lng: doc.lng,
+    species_name: doc.speciesName,
+    species_aphia_id: doc.speciesAphiaId,
+    observation_date: doc.observationDate,
+    depth_m: doc.depthM,
+    health: doc.health,
+    notes: doc.notes,
+    status: doc.status,
+    created_at: doc.createdAt,
+  };
+}
+
 /**
  * GET /api/community-corals
- * Query params: species (optional), includePending (admin only)
  */
 const listObservations = async (req, res, next) => {
   try {
-    if (!supabase) {
+    if (!isDbReady()) {
       return res.json({
         success: true,
         configured: false,
         data: [],
-        notice: 'Supabase storage is not configured yet.',
+        notice: 'MongoDB is not connected; community coral observations unavailable.',
       });
     }
 
-    let query = supabase
-      .from('coral_observations')
-      .select('id, user_id, uploader_name, image_url, lat, lng, species_name, species_aphia_id, observation_date, depth_m, health, notes, status, created_at')
-      .order('created_at', { ascending: false })
-      .limit(500);
-
+    const filter = {};
     const includePending = req.query.includePending === 'true' && req.user?.role === 'admin';
     if (!includePending) {
-      query = query.eq('status', 'approved');
+      filter.status = 'approved';
     }
     if (req.query.species) {
-      query = query.ilike('species_name', `%${req.query.species}%`);
+      filter.speciesName = { $regex: String(req.query.species), $options: 'i' };
     }
 
-    const { data, error } = await query;
-    if (error) throw new ApiError(502, `Supabase query failed: ${error.message}`);
+    const docs = await CommunityCoral.find(filter)
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .lean();
 
     return res.json({
       success: true,
       configured: true,
-      count: data?.length || 0,
-      data: data || [],
+      count: docs.length,
+      data: docs.map((d) => serializeObservation(d, req)),
     });
   } catch (err) {
     return next(err);
@@ -119,13 +155,31 @@ const listObservations = async (req, res, next) => {
 };
 
 /**
+ * GET /api/community-corals/:id/image
+ */
+const getObservationImage = async (req, res, next) => {
+  try {
+    if (!isDbReady()) return next(new ApiError(503, 'Database not connected'));
+    const doc = await CommunityCoral.findById(req.params.id).select('+imageData imageContentType imageUrl');
+    if (!doc) return next(new ApiError(404, 'Observation not found'));
+    if (doc.imageUrl) return res.redirect(doc.imageUrl);
+    if (!doc.imageData) return next(new ApiError(404, 'Image not found'));
+
+    res.set('Content-Type', doc.imageContentType || 'image/jpeg');
+    res.set('Cache-Control', 'public, max-age=86400');
+    return res.send(doc.imageData);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
  * POST /api/community-corals
- * Multipart form-data: image, lat, lng, speciesName, speciesAphiaId, observationDate, depthM, health, notes
  */
 const createObservation = async (req, res, next) => {
   try {
-    if (!supabase) {
-      return next(new ApiError(503, 'Community photo storage (Supabase) is not configured on the server yet.'));
+    if (!isDbReady()) {
+      return next(new ApiError(503, 'MongoDB is not connected. Set MONGO_URI on the server to save uploads.'));
     }
 
     const userId = String(req.user._id);
@@ -158,60 +212,47 @@ const createObservation = async (req, res, next) => {
     }
 
     const cleanBuffer = stripExifFromBuffer(file.buffer, file.mimetype.toLowerCase());
-    const ext = (file.originalname.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const objectPath = `${userId}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+    let imageUrl = '';
+    let cloudinaryPublicId = '';
+    let imageData = cleanBuffer;
 
-    const { error: uploadErr } = await supabase.storage
-      .from(CORAL_BUCKET)
-      .upload(objectPath, cleanBuffer, {
-        contentType: file.mimetype,
-        upsert: false,
-      });
-
-    if (uploadErr) {
-      return next(new ApiError(502, `Image upload failed: ${uploadErr.message}`));
+    if (isCloudinaryConfigured()) {
+      const uploaded = await uploadBufferToCloudinary(cleanBuffer);
+      imageUrl = uploaded.url;
+      cloudinaryPublicId = uploaded.publicId;
+      imageData = undefined;
     }
 
-    const { data: pub } = supabase.storage.from(CORAL_BUCKET).getPublicUrl(objectPath);
     const initialStatus =
       process.env.AUTO_APPROVE_CORAL_UPLOADS === 'true' || req.user.role === 'admin'
         ? 'approved'
         : 'pending';
 
-    const row = {
-      user_id: userId,
-      uploader_name: req.user.name || 'Community Diver',
-      image_url: pub.publicUrl,
-      image_path: objectPath,
+    const doc = await CommunityCoral.create({
+      userId: req.user._id,
+      uploaderName: req.user.name || 'Community Diver',
+      imageUrl,
+      imageData,
+      imageContentType: file.mimetype,
+      cloudinaryPublicId,
       lat,
       lng,
-      species_name: req.body.speciesName ? String(req.body.speciesName).trim().slice(0, 120) : null,
-      species_aphia_id: req.body.speciesAphiaId ? Number(req.body.speciesAphiaId) : null,
-      observation_date: req.body.observationDate || new Date().toISOString().slice(0, 10),
-      depth_m: depthM,
+      speciesName: req.body.speciesName ? String(req.body.speciesName).trim().slice(0, 120) : null,
+      speciesAphiaId: req.body.speciesAphiaId ? Number(req.body.speciesAphiaId) : null,
+      observationDate: req.body.observationDate || new Date().toISOString().slice(0, 10),
+      depthM,
       health,
       notes: req.body.notes ? String(req.body.notes).trim().slice(0, 600) : null,
       status: initialStatus,
-    };
-
-    const { data: inserted, error: dbErr } = await supabase
-      .from('coral_observations')
-      .insert(row)
-      .select()
-      .single();
-
-    if (dbErr) {
-      await supabase.storage.from(CORAL_BUCKET).remove([objectPath]).catch(() => {});
-      return next(new ApiError(502, `Database insert failed: ${dbErr.message}`));
-    }
+    });
 
     return res.status(201).json({
       success: true,
       message:
         initialStatus === 'approved'
           ? 'Coral observation published to the global map!'
-          : 'Coral observation submitted for moderation review.',
-      data: inserted,
+          : 'Coral observation saved in MongoDB for moderation review.',
+      data: serializeObservation(doc, req),
     });
   } catch (err) {
     return next(err);
@@ -223,16 +264,15 @@ const createObservation = async (req, res, next) => {
  */
 const moderateObservation = async (req, res, next) => {
   try {
-    if (!supabase) return next(new ApiError(503, 'Supabase not configured'));
+    if (!isDbReady()) return next(new ApiError(503, 'Database not connected'));
     const nextStatus = req.body.status === 'pending' ? 'pending' : 'approved';
-    const { data, error } = await supabase
-      .from('coral_observations')
-      .update({ status: nextStatus })
-      .eq('id', req.params.id)
-      .select()
-      .single();
-    if (error) return next(new ApiError(404, `Observation not found: ${error.message}`));
-    return res.json({ success: true, data });
+    const doc = await CommunityCoral.findByIdAndUpdate(
+      req.params.id,
+      { status: nextStatus },
+      { new: true }
+    );
+    if (!doc) return next(new ApiError(404, 'Observation not found'));
+    return res.json({ success: true, data: serializeObservation(doc, req) });
   } catch (err) {
     return next(err);
   }
@@ -243,27 +283,19 @@ const moderateObservation = async (req, res, next) => {
  */
 const deleteObservation = async (req, res, next) => {
   try {
-    if (!supabase) return next(new ApiError(503, 'Supabase not configured'));
-    const { data: existing, error: fetchErr } = await supabase
-      .from('coral_observations')
-      .select('id, user_id, image_path')
-      .eq('id', req.params.id)
-      .single();
+    if (!isDbReady()) return next(new ApiError(503, 'Database not connected'));
+    const existing = await CommunityCoral.findById(req.params.id);
+    if (!existing) return next(new ApiError(404, 'Observation not found'));
 
-    if (fetchErr || !existing) {
-      return next(new ApiError(404, 'Observation not found'));
-    }
-    if (existing.user_id !== String(req.user._id) && req.user.role !== 'admin') {
+    if (String(existing.userId) !== String(req.user._id) && req.user.role !== 'admin') {
       return next(new ApiError(403, 'You can only delete your own uploads'));
     }
 
-    await supabase.storage.from(CORAL_BUCKET).remove([existing.image_path]).catch(() => {});
-    const { error: delErr } = await supabase
-      .from('coral_observations')
-      .delete()
-      .eq('id', req.params.id);
-    if (delErr) return next(new ApiError(502, delErr.message));
+    if (existing.cloudinaryPublicId && isCloudinaryConfigured()) {
+      await cloudinary.uploader.destroy(existing.cloudinaryPublicId).catch(() => {});
+    }
 
+    await existing.deleteOne();
     return res.json({ success: true, message: 'Observation deleted' });
   } catch (err) {
     return next(err);
@@ -272,6 +304,7 @@ const deleteObservation = async (req, res, next) => {
 
 module.exports = {
   listObservations,
+  getObservationImage,
   createObservation,
   moderateObservation,
   deleteObservation,

@@ -214,7 +214,7 @@ export default function ReportCoralPage() {
       setNotes('');
       setDepthM('');
     } catch (err) {
-      setError(err.response?.data?.message || 'Upload failed. Check that the backend & Supabase are configured.');
+      setError(err.response?.data?.message || 'Upload failed. Check that the backend & MongoDB are connected.');
     } finally {
       setSubmitting(false);
     }

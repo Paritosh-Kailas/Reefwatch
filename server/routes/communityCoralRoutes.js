@@ -3,6 +3,7 @@ const multer = require('multer');
 const { protect, restrictTo } = require('../middleware/authmiddleware');
 const {
   listObservations,
+  getObservationImage,
   createObservation,
   moderateObservation,
   deleteObservation,
@@ -11,10 +12,9 @@ const ApiError = require('../utils/apierror');
 
 const router = express.Router();
 
-// Memory storage works on serverless/Render without relying on local disk
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+  limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     const ok = /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(file.mimetype);
     if (ok) return cb(null, true);
@@ -23,6 +23,7 @@ const upload = multer({
 });
 
 router.get('/', listObservations);
+router.get('/:id/image', getObservationImage);
 router.post('/', protect, upload.single('image'), createObservation);
 router.patch('/:id/moderate', protect, restrictTo('admin'), moderateObservation);
 router.delete('/:id', protect, deleteObservation);
