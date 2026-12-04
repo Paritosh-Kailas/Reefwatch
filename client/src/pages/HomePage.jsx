@@ -56,7 +56,7 @@ export default function HomePage() {
           {[
             { icon: '🗺️', title: 'Global Pollution Map', desc: 'Open the interactive global map of archived NOAA NCEI microplastics observations, inspect sample markers and source measurements.', to: '/dashboard', action: 'Explore map →' },
             { icon: '🤖', title: 'AI Coral Analysis', desc: 'Planned module. Image-based coral health analysis is not yet connected to a verified production model.' },
-            { icon: '🐠', title: 'Species Catalog', desc: 'Planned module. Species records need a verified catalog source before public release.' },
+            { icon: '🐠', title: 'Species Catalog', desc: 'Search stony corals (Scleractinia) via WoRMS, OBIS and GBIF with taxonomy, photos and distribution maps.', to: '/species', action: 'Browse species →' },
             { icon: '🧪', title: 'Debris Detection', desc: 'Planned module. Image detection requires a configured and evaluated model.' },
             { icon: '📊', title: 'Density Reports', desc: 'Open the reef-density report to review summary statistics, search reef records, filter density classes and export the visible rows as CSV. Current values are illustrative.', to: '/reports/density', action: 'View density report →' },
             { icon: '📋', title: 'Research Reports', desc: 'Planned module. Report generation is not yet part of the verified map workflow.' },

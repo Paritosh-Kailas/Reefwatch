@@ -4,6 +4,8 @@ import HomePage from '../pages/HomePage';
 import DashboardPage from '../pages/DashboardPage';
 import ReportsPage from '../pages/ReportsPage';
 import ReportCoralPage from '../pages/ReportCoralPage';
+import SpeciesCatalogPage from '../pages/SpeciesCatalogPage';
+import SpeciesDetailPage from '../pages/SpeciesDetailPage';
 import ProtectedRoute from '../components/common/ProtectedRoute';
 import LoginPage from '../pages/LoginPage';
 import RegisterPage from '../pages/RegisterPage';
@@ -17,6 +19,8 @@ export default function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/reports/density" element={<ReportsPage />} />
+        <Route path="/species" element={<SpeciesCatalogPage />} />
+        <Route path="/species/:aphiaId" element={<SpeciesDetailPage />} />
         <Route
           path="/report-coral"
           element={

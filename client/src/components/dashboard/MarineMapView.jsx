@@ -1,5 +1,6 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   MapContainer,
   TileLayer,
@@ -14,6 +15,7 @@ import MarkerClusterGroup from 'react-leaflet-cluster';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getCommunityCorals, getPollutionMap } from '../../api/pollutionApi';
+import { getSpeciesCatalogDetail } from '../../api/speciesApi';
 import CoralReefLayer from './CoralReefLayer';
 
 // ============================================================
@@ -170,20 +172,43 @@ export default function MarineMapView({
   const [showReefs, setShowReefs] = useState(true);
   const [showCommunityPhotos, setShowCommunityPhotos] = useState(true);
   const [highlightNearPollution, setHighlightNearPollution] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const speciesFilter = searchParams.get('species') || '';
+
   const [reefStatus, setReefStatus] = useState({ loading: false, count: 0, zoomHint: false, error: '' });
   const [panelOpen, setPanelOpen] = useState(true);
   const [communityCorals, setCommunityCorals] = useState([]);
+  const [speciesOccurrences, setSpeciesOccurrences] = useState([]);
 
   const loadCommunityCorals = useCallback(async () => {
     try {
-      const { data } = await getCommunityCorals();
+      const { data } = await getCommunityCorals(speciesFilter ? { species: speciesFilter } : {});
       if (Array.isArray(data?.data)) {
         setCommunityCorals(data.data);
       }
     } catch {
       // Community photos optional; keep existing list
     }
-  }, []);
+  }, [speciesFilter]);
+
+  // If navigated from Species Catalog ("View on global map"), zoom & load OBIS occurrences
+  useEffect(() => {
+    const qLat = Number(searchParams.get('lat'));
+    const qLng = Number(searchParams.get('lng'));
+    const qZoom = Number(searchParams.get('zoom')) || 4;
+    if (Number.isFinite(qLat) && Number.isFinite(qLng) && (qLat !== 0 || qLng !== 0)) {
+      setSelected({ lat: qLat, lng: qLng, zoom: qZoom });
+    }
+    if (!speciesFilter) {
+      setSpeciesOccurrences([]);
+      return;
+    }
+    getSpeciesCatalogDetail(0, { name: speciesFilter })
+      .then(({ data }) => {
+        setSpeciesOccurrences(data?.data?.occurrences || []);
+      })
+      .catch(() => setSpeciesOccurrences([]));
+  }, [searchParams, speciesFilter]);
 
   // Fetch pollution data (forceRefresh=true bypasses server cache)
   const load = useCallback(async (forceRefresh = false) => {
@@ -453,6 +478,21 @@ export default function MarineMapView({
           </MarkerClusterGroup>
         )}
 
+        {/* OBIS OCCURRENCES FOR SELECTED SPECIES */}
+        {speciesOccurrences.length > 0 &&
+          speciesOccurrences.map((o, idx) => (
+            <CircleMarker
+              key={`obis-${idx}`}
+              center={[o.lat, o.lng]}
+              radius={5}
+              pathOptions={{ color: '#fff', weight: 1, fillColor: '#a855f7', fillOpacity: 0.85 }}
+            >
+              <Tooltip>
+                🧬 {speciesFilter} · {o.country || 'OBIS'} {o.year ? `(${o.year})` : ''}
+              </Tooltip>
+            </CircleMarker>
+          ))}
+
         {/* COMMUNITY CORAL PHOTO MARKERS */}
         {showCommunityPhotos && communityCorals.length > 0 && (
           <MarkerClusterGroup chunkedLoading>
@@ -537,6 +577,19 @@ export default function MarineMapView({
             <p className="mt-1.5 text-[10px] text-teal-100/50">
               Last updated: {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </p>
+          )}
+
+          {speciesFilter && (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-purple-400/30 bg-purple-500/15 px-2.5 py-1.5 text-[11px] text-purple-200">
+              <span className="truncate italic">Species: {speciesFilter}</span>
+              <button
+                type="button"
+                onClick={() => setSearchParams({})}
+                className="shrink-0 font-semibold text-purple-100 hover:underline"
+              >
+                Clear
+              </button>
+            </div>
           )}
 
           {loading && (
@@ -722,7 +775,7 @@ export default function MarineMapView({
             </button>
           </div>
           <p className="mt-1.5 text-[9px] leading-tight text-teal-100/40">
-            Data: NOAA NCEI · UNEP-WCMC / WRI / TNC / WorldFish · Esri / OpenStreetMap
+            Data: NOAA NCEI · UNEP-WCMC / WRI / TNC / WorldFish · WoRMS / OBIS / GBIF · Esri / OpenStreetMap
           </p>
         </div>
       </aside>
