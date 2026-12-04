@@ -20,6 +20,12 @@ const protect = async (req, res, next) => {
     if (!req.user) {
       return next(new ApiError(401, 'User no longer exists'));
     }
+    if (
+      typeof decoded.tokenVersion === 'number' &&
+      decoded.tokenVersion !== (req.user.tokenVersion || 0)
+    ) {
+      return next(new ApiError(401, 'Session expired — please sign in again'));
+    }
     next();
   } catch (error) {
     next(new ApiError(401, 'Not authorized — invalid token'));

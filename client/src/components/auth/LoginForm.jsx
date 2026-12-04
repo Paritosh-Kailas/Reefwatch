@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import ResetPasswordForm from './ResetPasswordForm';
 
 export default function LoginForm() {
   const { login }    = useAuth();
   const navigate     = useNavigate();
   const location     = useLocation();
+  const [searchParams] = useSearchParams();
+  const resetSuccess = searchParams.get('reset') === 'success';
   const redirectTo   = location.state?.from?.pathname ?? '/dashboard';
 
   const [fields,     setFields]     = useState({ email: '', password: '' });
@@ -14,11 +15,6 @@ export default function LoginForm() {
   const [serverErr,  setServerErr]  = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showPass,   setShowPass]   = useState(false);
-  const [showReset,  setShowReset]  = useState(false);
-
-  if (showReset) {
-    return <ResetPasswordForm onBack={() => setShowReset(false)} />;
-  }
 
   function validate() {
     const e = {};
@@ -56,6 +52,11 @@ export default function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-5">
+      {resetSuccess && (
+        <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+          Your password was updated. Please sign in with your new password.
+        </div>
+      )}
       {serverErr && (
         <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
           {serverErr}
@@ -86,13 +87,12 @@ export default function LoginForm() {
           <label htmlFor="password" className="text-sm font-medium text-slate-300">
             Password
           </label>
-          <button
-            type="button"
+          <Link
+            to="/forgot-password"
             className="text-xs text-teal-400 hover:underline"
-            onClick={() => setShowReset(true)}
           >
             Forgot password?
-          </button>
+          </Link>
         </div>
         <div className="relative">
           <input
