@@ -1,17 +1,39 @@
 # Reefwatch
 
-Reefwatch is a React + Express application for exploring marine microplastics observations and prototype reef-density summaries. The main data feature is a Leaflet global map backed by the NOAA National Centers for Environmental Information (NCEI) marine microplastics CSV stored in this repository.
+Reefwatch is a React + Express application for exploring marine microplastics observations, global coral reef habitats, community-uploaded geotagged coral photos, and a searchable coral species catalog.
 
-> **Data integrity:** The microplastics CSV is an archived dataset snapshot, not a live sensor feed. Different marine settings, collection methods and measurement units are not directly comparable. The density report currently uses illustrative backend examples, not verified reef-survey measurements.
+> **Data integrity:** The NOAA NCEI microplastics feed consists of archived field observations fetched live from NOAA's ArcGIS service (Accession 0306475), not real-time sensors. Different marine settings, collection methods and measurement units are not directly comparable. The density report currently uses illustrative backend examples, not verified reef-survey measurements.
 
 ## 1. Features and routes
 
 | Browser route | Feature | Data status |
 |---|---|---|
 | `/` | Reefwatch home page with feature cards | Navigation/overview |
-| `/dashboard` | Global microplastics map; inspect observation markers, filters and source details | Archived NOAA CSV observations when API is connected; labelled demo fallback if unavailable |
+| `/dashboard` | Multi-layer global map: NOAA NCEI microplastics hotspots, toggleable UNEP-WCMC coral reef polygons (with ≤50 km high-pollution highlight), community coral photos, and species OBIS overlay | Live-fetched archived NOAA observations + UNEP-WCMC ArcGIS + Supabase community photos |
+| `/species` | Searchable coral species catalog (Scleractinia) with family/genus filters and pagination | Live-proxied from WoRMS, OBIS and GBIF |
+| `/species/:aphiaId` | Species taxonomy, GBIF photos, OBIS occurrence map, and "View on global map" link | Live-proxied from WoRMS, OBIS and GBIF |
+| `/report-coral` | Protected geotagged coral photo upload (EXIF GPS extraction + stripping, browser geolocation, draggable mini-map) | Stored in Supabase Storage + Postgres (RLS) |
 | `/reports/density` | Reef density summary, searchable/filterable table and CSV export | Illustrative sample data from the current density controller |
-| `/login`, `/register` | Authentication page shells | Backend endpoints exist; frontend forms are not fully wired |
+| `/login`, `/register` | Authentication pages wired to Express JWT auth | MongoDB-backed user accounts |
+
+### Supabase Setup (for `/report-coral` community uploads)
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open the **SQL Editor** and run [`server/supabase/schema.sql`](server/supabase/schema.sql) to create the `coral_observations` table, Row Level Security (RLS) policies, and the `coral-photos` public storage bucket.
+3. Add these environment variables to `server/.env` (and Render/Vercel):
+   - `SUPABASE_URL` — Project URL from Supabase Settings → API
+   - `SUPABASE_SERVICE_ROLE_KEY` — Service role key (server-side only; never expose to the browser)
+   - `SUPABASE_CORAL_BUCKET=coral-photos`
+   - `AUTO_APPROVE_CORAL_UPLOADS=false` (set `true` to publish uploads immediately without admin review, or use `PATCH /api/community-corals/:id/moderate`)
+
+### Data Sources & Attributions
+
+- **NOAA NCEI Marine Microplastics** — Global Marine Microplastics Harmonized Database (Accession [0306475](https://www.ncei.noaa.gov/archive/accession/NCEI-Marine-Microplastics), [portal](https://www.ncei.noaa.gov/products/microplastics))
+- **UNEP-WCMC, WorldFish Centre, WRI, TNC** — Global Distribution of Coral Reefs ([data.unep-wcmc.org/datasets/1](https://data.unep-wcmc.org/datasets/1))
+- **WoRMS** — World Register of Marine Species ([marinespecies.org](https://www.marinespecies.org/rest/))
+- **OBIS** — Ocean Biodiversity Information System ([api.obis.org/v3](https://api.obis.org/v3/))
+- **GBIF** — Global Biodiversity Information Facility ([api.gbif.org/v1](https://api.gbif.org/v1/))
+- **Basemap** — Esri World Ocean Base, Garmin, GEBCO, NOAA NGDC & OpenStreetMap contributors
 
 ### Global pollution map data flow
 
