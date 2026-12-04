@@ -13,8 +13,36 @@ Reefwatch is a React + Express application for exploring marine microplastics ob
 | `/species` | Searchable coral species catalog (Scleractinia) with family/genus filters and pagination | Live-proxied from WoRMS, OBIS and GBIF |
 | `/species/:aphiaId` | Species taxonomy, GBIF photos, OBIS occurrence map, and "View on global map" link | Live-proxied from WoRMS, OBIS and GBIF |
 | `/report-coral` | Protected geotagged coral photo upload (EXIF GPS extraction + stripping, browser geolocation, draggable mini-map) | Stored in MongoDB (`CommunityCoral`) or Cloudinary |
-| `/reports/density` | Reef density summary, searchable/filterable table and CSV export | Illustrative sample data from the current density controller |
-| `/login`, `/register` | Authentication pages wired to Express JWT auth | MongoDB-backed user accounts |
+| `/reports/density` | Reef density summary, searchable/filterable/sortable/paginated table, CSV export, and admin CSV upload | Verified NOAA NCRMP benthic cover surveys (`NCCOS_Benthic_Surveys_BioticQuadMeans_Caribbean_Gulf_of_Mexico`) in MongoDB `reef_surveys` |
+| `/reports/research` | Protected regional research report generator with charts, PDF export (`pdfkit`), and saved reports | Computed live from NOAA NCEI, `reef_surveys`, `CommunityCoral`, OBIS, and NOAA Coral Reef Watch |
+| `/login`, `/register`, `/forgot-password`, `/reset-password` | Authentication pages wired to Express JWT auth + HTTPS password reset | MongoDB-backed user accounts + `password_reset_tokens` |
+
+### Email Setup (for Forgot / Reset Password on Render)
+
+> **Important:** Render free web services block outbound SMTP ports (`25`, `465`, `587`). Reefwatch sends transactional email over **HTTPS (port 443)** via **Brevo** or **Resend** (`server/lib/mailer.js`).
+
+1. **Create a provider account**: Sign up for a free account at [brevo.com](https://www.brevo.com) (`EMAIL_PROVIDER=brevo`) or [resend.com](https://resend.com) (`EMAIL_PROVIDER=resend`).
+2. **Verify your sender email or domain**:
+   - In Brevo: **Senders, Domains & Dedicated IPs → Senders** → add & verify your sender email (or authenticate your domain with SPF/DKIM).
+   - In Resend: **Domains** → add & verify DNS records (or use their sandbox sender for testing).
+   - ⚠️ **Deliverability warning**: Using an unverified sender address or free webmail domain without SPF/DKIM causes reset emails to land in **spam/junk** or be rejected by the provider.
+3. **Create an API key**: Generate an API key in your provider dashboard.
+4. **Set Environment Variables on Render (`server`)**:
+   - `EMAIL_PROVIDER` = `brevo` *(or `resend`)*
+   - `EMAIL_API_KEY` = your API key
+   - `EMAIL_FROM` = your verified sender email
+   - `EMAIL_FROM_NAME` = `Reefwatch`
+   - `FRONTEND_URL` = `https://reefwatch-self.vercel.app` *(always use the production Vercel domain, since preview URLs change)*
+5. In local development (`NODE_ENV !== 'production'`) with no `EMAIL_API_KEY` set, the reset link is printed directly to the server console.
+
+### Reef Density Ingestion (`NCCOS_Benthic_Surveys_BioticQuadMeans_Caribbean_Gulf_of_Mexico`)
+
+Run `node scripts/ingest-reef-surveys.js` from `server/` to upsert verified NOAA NCEI NCRMP benthic cover surveys into MongoDB `reef_surveys`:
+- `HARD CORALS` + `HYDROCORALS` → `coralCoverPct`
+- `ALGAE` → `algaePct`
+- `GORGONIANS` + `SPONGES` + `SEAGRASSES` + `OTHER INVERTEBRATES` → `otherPct`
+- `sandRubblePct` → `null` (not measured in this biotic-only dataset; displayed as `-`)
+- `densityClass` thresholds (configurable via `DENSITY_DENSE_MIN_PCT=30`, `DENSITY_MODERATE_MIN_PCT=10`): `Dense` (≥30%), `Moderate` (10–29.9%), `Sparse` (<10%).
 
 ### MongoDB Setup (for Auth & `/report-coral` Community Uploads)
 
