@@ -3,6 +3,7 @@ import Navbar from '../components/common/Navbar';
 import HomePage from '../pages/HomePage';
 import DashboardPage from '../pages/DashboardPage';
 import ReportsPage from '../pages/ReportsPage';
+import ResearchReportsPage from '../pages/ResearchReportsPage';
 import ReportCoralPage from '../pages/ReportCoralPage';
 import SpeciesCatalogPage from '../pages/SpeciesCatalogPage';
 import SpeciesDetailPage from '../pages/SpeciesDetailPage';
@@ -21,6 +22,14 @@ export default function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/reports/density" element={<ReportsPage />} />
+        <Route
+          path="/reports/research"
+          element={
+            <ProtectedRoute>
+              <ResearchReportsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/species" element={<SpeciesCatalogPage />} />
         <Route path="/species/:aphiaId" element={<SpeciesDetailPage />} />
         <Route

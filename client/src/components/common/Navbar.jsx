@@ -5,6 +5,7 @@ const links = [
   { to: '/', label: 'Home' },
   { to: '/dashboard', label: 'Global pollution map' },
   { to: '/reports/density', label: 'Density report' },
+  { to: '/reports/research', label: 'Research reports' },
   { to: '/species', label: 'Species catalog' },
   { to: '/report-coral', label: 'Report a coral' },
 ];
