@@ -1,5 +1,4 @@
-
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   MapContainer,
@@ -7,76 +6,24 @@ import {
   Circle,
   CircleMarker,
   Marker,
+  Pane,
   Popup,
   Tooltip,
   useMap,
+  useMapEvents,
 } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import 'leaflet.markercluster/dist/MarkerCluster.css';
+import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
+import axiosInstance from '../../api/axiosInstance';
 import { getCommunityCorals, getPollutionMap } from '../../api/pollutionApi';
 import { getSpeciesCatalogDetail } from '../../api/speciesApi';
 import CoralReefLayer from './CoralReefLayer';
 
-// ============================================================
-// FALLBACK DATA
-// ============================================================
-
-const FALLBACK_HOTSPOTS = [
-  { id: 1, name: 'Great Barrier Reef', location: 'Australia', lat: -18.29, lng: 147.70, score: 52, count: 7, scans: 0, pollutionSeverity: 'Moderate' },
-  { id: 2, name: 'Coral Triangle – Raja Ampat', location: 'Indonesia', lat: -0.59, lng: 130.11, score: 18, count: 2, scans: 0, pollutionSeverity: 'Low' },
-  { id: 3, name: 'Florida Keys Reef', location: 'USA', lat: 24.56, lng: -81.78, score: 72, count: 18, scans: 0, pollutionSeverity: 'Critical' },
-  { id: 4, name: 'Mesoamerican Barrier Reef', location: 'Belize', lat: 17.25, lng: -87.55, score: 45, count: 9, scans: 0, pollutionSeverity: 'Moderate' },
-  { id: 5, name: 'Red Sea Reef', location: 'Egypt', lat: 27.20, lng: 33.83, score: 28, count: 3, scans: 0, pollutionSeverity: 'Low' },
-  { id: 6, name: 'Tubbataha Reef', location: 'Philippines', lat: 8.77, lng: 119.90, score: 21, count: 2, scans: 0, pollutionSeverity: 'Low' },
-  { id: 7, name: 'Chagos Archipelago', location: 'British Indian Ocean', lat: -6.36, lng: 71.87, score: 5, count: 0, scans: 0, pollutionSeverity: 'Pristine' },
-  { id: 8, name: 'Maldives Reefs', location: 'Maldives', lat: 3.20, lng: 73.22, score: 40, count: 8, scans: 0, pollutionSeverity: 'Moderate' },
-  { id: 9, name: 'Palau Barrier Reef', location: 'Palau', lat: 7.34, lng: 134.48, score: 15, count: 1, scans: 0, pollutionSeverity: 'Low' },
-  { id: 10, name: 'New Caledonia Reef', location: 'France (Pacific)', lat: -21.30, lng: 165.30, score: 30, count: 4, scans: 0, pollutionSeverity: 'Low' },
-  { id: 11, name: 'Hawaii Reef Systems', location: 'USA', lat: 21.31, lng: -157.86, score: 50, count: 10, scans: 0, pollutionSeverity: 'Moderate' },
-  { id: 12, name: 'Andaman Sea Reef', location: 'Thailand', lat: 7.95, lng: 98.34, score: 45, count: 11, scans: 0, pollutionSeverity: 'Moderate' },
-  { id: 13, name: 'Gulf of Oman Reef', location: 'Oman', lat: 22.50, lng: 59.50, score: 32, count: 3, scans: 0, pollutionSeverity: 'Low' },
-  { id: 14, name: 'Mayotte Lagoon', location: 'France (Indian Ocean)', lat: -12.83, lng: 45.17, score: 24, count: 3, scans: 0, pollutionSeverity: 'Low' },
-  { id: 15, name: 'Bermuda Platform Reef', location: 'Bermuda', lat: 32.31, lng: -64.75, score: 70, count: 20, scans: 0, pollutionSeverity: 'Critical' },
-  { id: 16, name: 'Ningaloo Reef', location: 'Australia', lat: -22.68, lng: 113.74, score: 10, count: 1, scans: 0, pollutionSeverity: 'Pristine' },
-  { id: 17, name: 'Cocos Island Reef', location: 'Costa Rica', lat: 5.53, lng: -87.07, score: 20, count: 2, scans: 0, pollutionSeverity: 'Low' },
-  { id: 18, name: 'Galapagos Marine Reserve', location: 'Ecuador', lat: -0.67, lng: -90.55, score: 25, count: 3, scans: 0, pollutionSeverity: 'Low' },
-  { id: 19, name: 'Gulf of Mexico Reef', location: 'Mexico', lat: 19.43, lng: -89.13, score: 80, count: 25, scans: 0, pollutionSeverity: 'Critical' },
-  { id: 20, name: 'Caribbean – Virgin Islands', location: 'US Virgin Islands', lat: 18.34, lng: -64.90, score: 75, count: 22, scans: 0, pollutionSeverity: 'Critical' },
-  { id: 21, name: 'Spermonde Archipelago', location: 'Indonesia', lat: -5.01, lng: 119.33, score: 78, count: 30, scans: 0, pollutionSeverity: 'Critical' },
-  { id: 22, name: 'Okinawa Reef', location: 'Japan', lat: 26.33, lng: 127.81, score: 42, count: 6, scans: 0, pollutionSeverity: 'Moderate' },
-  { id: 23, name: 'Sri Lanka Reef', location: 'Sri Lanka', lat: 7.87, lng: 80.77, score: 50, count: 12, scans: 0, pollutionSeverity: 'Moderate' },
-  { id: 24, name: 'Mozambique Channel Reef', location: 'Mozambique', lat: -17.27, lng: 35.54, score: 35, count: 4, scans: 0, pollutionSeverity: 'Low' },
-  { id: 25, name: 'Comoros Reef', location: 'Comoros', lat: -11.65, lng: 43.33, score: 30, count: 3, scans: 0, pollutionSeverity: 'Low' },
-];
-
-const FALLBACK_TOTAL = FALLBACK_HOTSPOTS.reduce(
-  (sum, hotspot) => sum + hotspot.count,
-  0
-);
-
-// ============================================================
-// DEMO DATA
-// ============================================================
-
-const DEMO_HOTSPOTS = [
-  { id: 'demo-1', name: 'Jakarta Bay, Indonesia', lat: -6.0, lng: 106.8, score: 92, count: 14 },
-  { id: 'demo-2', name: 'Visayan Sea, Philippines', lat: 10.3, lng: 123.9, score: 88, count: 11 },
-  { id: 'demo-3', name: 'Kingston Harbour, Jamaica', lat: 17.9, lng: -76.8, score: 84, count: 7 },
-  { id: 'demo-4', name: 'Persian Gulf, UAE', lat: 25.3, lng: 55.0, score: 82, count: 9 },
-  { id: 'demo-5', name: 'Hainan Island, China', lat: 18.2, lng: 109.7, score: 79, count: 6 },
-  { id: 'demo-6', name: 'Cancun, Mexico', lat: 21.2, lng: -86.8, score: 77, count: 8 },
-  { id: 'demo-7', name: 'Gulf of Thailand', lat: 12.5, lng: 100.5, score: 74, count: 10 },
-  { id: 'demo-8', name: 'Gulf of Mannar, India', lat: 9.0, lng: 79.1, score: 71, count: 5 },
-  { id: 'demo-9', name: 'Florida Keys, USA', lat: 24.7, lng: -81.0, score: 70, count: 12 },
-  { id: 'demo-10', name: 'Great Barrier Reef, Australia', lat: -18.3, lng: 147.0, score: 68, count: 16 },
-  { id: 'demo-11', name: 'Malé Atoll, Maldives', lat: 4.2, lng: 73.5, score: 66, count: 6 },
-  { id: 'demo-12', name: 'Santos, Brazil', lat: -24.0, lng: -46.3, score: 63, count: 4 },
-  { id: 'demo-13', name: 'Hurghada, Red Sea', lat: 27.2, lng: 33.8, score: 60, count: 7 },
-  { id: 'demo-14', name: 'Mombasa, Kenya', lat: -4.1, lng: 39.7, score: 57, count: 5 },
-  { id: 'demo-15', name: 'Oahu, Hawaii', lat: 21.4, lng: -157.8, score: 50, count: 6 },
-  { id: 'demo-16', name: 'Tuamotu, French Polynesia', lat: -17.5, lng: -145.0, score: 28, count: 3 },
-];
+const REFRESH_MS = 90_000; // 90 seconds; paused when tab is hidden
+const KEEP_ALIVE_MS = 10 * 60 * 1000; // 10 min lightweight health ping
 
 const HEALTH_BADGE = {
   healthy: '#22c55e',
@@ -88,18 +35,12 @@ const HEALTH_BADGE = {
 const coralPhotoIcon = (health) =>
   L.divIcon({
     className: 'community-coral-marker',
-    html: `<div style="width:22px;height:22px;border-radius:9999px;background:${
+    html: `<div style="width:24px;height:24px;border-radius:9999px;background:${
       HEALTH_BADGE[health] || '#2dd4bf'
-    };border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,.55)">📷</div>`,
-    iconSize: [22, 22],
-    iconAnchor: [11, 11],
+    };border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.55)">📷</div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
   });
-
-const REFRESH_MS = 90_000; // 90 seconds; paused when tab is hidden
-
-// ============================================================
-// POLLUTION SCORE COLOR
-// ============================================================
 
 function scoreColor(score) {
   const stops = [
@@ -107,78 +48,132 @@ function scoreColor(score) {
     [255, 154, 77],
     [255, 77, 94],
   ];
-
   const t = Math.min(Math.max(Number(score) / 100, 0), 1) * 2;
   const index = Math.min(Math.floor(t), 1);
   const [a, b] = [stops[index], stops[index + 1]];
-
-  return `rgb(${a
-    .map((value, i) =>
-      Math.round(value + (b[i] - value) * (t - index))
-    )
-    .join(',')})`;
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * (t - index))).join(',')})`;
 }
 
-// ============================================================
-// COORDINATE LABEL - INCOMING VERSION
-// ============================================================
-
-const label = (hotspot) =>
-  `${Math.abs(hotspot.lat).toFixed(0)}°${hotspot.lat >= 0 ? 'N' : 'S'}, ` +
-  `${Math.abs(hotspot.lng).toFixed(0)}°${hotspot.lng >= 0 ? 'E' : 'W'}`;
-
-// ============================================================
-// MAP NAVIGATION
-// ============================================================
+const coordLabel = (h) =>
+  `${Math.abs(h.lat).toFixed(1)}°${h.lat >= 0 ? 'N' : 'S'}, ${Math.abs(h.lng).toFixed(1)}°${h.lng >= 0 ? 'E' : 'W'}`;
 
 function FlyTo({ target }) {
   const map = useMap();
-
   useEffect(() => {
     if (target && Number.isFinite(target.lat) && Number.isFinite(target.lng)) {
-      map.flyTo([target.lat, target.lng], target.zoom || 5, {
-        duration: 1.1,
-      });
+      map.flyTo([target.lat, target.lng], target.zoom || 5, { duration: 1.1 });
     }
   }, [target, map]);
+  return null;
+}
+
+function MapLifecycle({ onZoomChange }) {
+  const map = useMap();
+  useEffect(() => {
+    const fixSize = () => map.invalidateSize();
+    const timer = setTimeout(fixSize, 150);
+    window.addEventListener('resize', fixSize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', fixSize);
+    };
+  }, [map]);
+
+  useMapEvents({
+    zoomend: () => onZoomChange(map.getZoom()),
+  });
 
   return null;
 }
 
-// ============================================================
-// MAIN COMPONENT
-// ============================================================
+async function fetchWithRetry(fn, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
 
-export default function MarineMapView({
-  className = 'h-[680px]',
-}) {
-  // State initialized with fallback data
+export default function MarineMapView({ className = 'h-[680px]' }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const speciesFilter = searchParams.get('species') || '';
 
-  const [hotspots, setHotspots] = useState(FALLBACK_HOTSPOTS);
-  const [total, setTotal] = useState(FALLBACK_TOTAL);
+  const [hotspots, setHotspots] = useState([]);
+  const [totalReadings, setTotalReadings] = useState(0);
+  const [serverAvgScore, setServerAvgScore] = useState(0);
+  const [zoom, setZoom] = useState(2);
 
   const [reefBelt, setReefBelt] = useState(true);
   const [minScore, setMinScore] = useState(0);
   const [selected, setSelected] = useState(null);
 
-  const [loading, setLoading] = useState(false);
-  const [usingFallback, setUsingFallback] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [wakingServer, setWakingServer] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [sourceNote, setSourceNote] = useState('');
   const [fetchError, setFetchError] = useState('');
 
-  // Phase 2: Multi-layer toggles & mobile collapsible panel
+  // Layer toggles & mobile panel
   const [showMicroplastics, setShowMicroplastics] = useState(true);
   const [showReefs, setShowReefs] = useState(true);
   const [showCommunityPhotos, setShowCommunityPhotos] = useState(true);
   const [highlightNearPollution, setHighlightNearPollution] = useState(true);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const speciesFilter = searchParams.get('species') || '';
-
   const [reefStatus, setReefStatus] = useState({ loading: false, count: 0, zoomHint: false, error: '' });
   const [panelOpen, setPanelOpen] = useState(true);
+
   const [communityCorals, setCommunityCorals] = useState([]);
   const [speciesOccurrences, setSpeciesOccurrences] = useState([]);
+  const [tileFallback, setTileFallback] = useState(false);
+  const tileErrCount = useRef(0);
+
+  const load = useCallback(
+    async (forceRefresh = false) => {
+      setLoading(true);
+      setFetchError('');
+      const slowTimer = setTimeout(() => setWakingServer(true), 2500);
+
+      try {
+        const response = await fetchWithRetry(() =>
+          getPollutionMap({
+            reefBelt,
+            zoom,
+            ...(forceRefresh ? { refresh: 'true' } : {}),
+          })
+        );
+        const data = response?.data ?? response;
+        if (!Array.isArray(data?.hotspots)) {
+          throw new Error('Unexpected response format from pollution API');
+        }
+
+        setHotspots(data.hotspots);
+        setTotalReadings(Number(data.totalReadings) || 0);
+        setServerAvgScore(Number(data.avgScore) || 0);
+        setLastUpdated(data.fetchedAt ? new Date(data.fetchedAt) : new Date());
+        setSourceNote(
+          data.sourceNote ||
+            'Archived field observations fetched from NOAA NCEI Marine Microplastics (Accession 0306475, not live sensors).'
+        );
+      } catch (err) {
+        const msg =
+          err.response?.data?.message ||
+          err.message ||
+          'Unable to reach the Reefwatch backend.';
+        setFetchError(`Failed to load NOAA microplastics data (${msg}).`);
+      } finally {
+        clearTimeout(slowTimer);
+        setWakingServer(false);
+        setLoading(false);
+      }
+    },
+    [reefBelt, zoom]
+  );
 
   const loadCommunityCorals = useCallback(async () => {
     try {
@@ -187,11 +182,10 @@ export default function MarineMapView({
         setCommunityCorals(data.data);
       }
     } catch {
-      // Community photos optional; keep existing list
+      // Community photos layer will remain empty if unavailable
     }
   }, [speciesFilter]);
 
-  // If navigated from Species Catalog ("View on global map"), zoom & load OBIS occurrences
   useEffect(() => {
     const qLat = Number(searchParams.get('lat'));
     const qLng = Number(searchParams.get('lng'));
@@ -204,87 +198,26 @@ export default function MarineMapView({
       return;
     }
     getSpeciesCatalogDetail(0, { name: speciesFilter })
-      .then(({ data }) => {
-        setSpeciesOccurrences(data?.data?.occurrences || []);
-      })
+      .then(({ data }) => setSpeciesOccurrences(data?.data?.occurrences || []))
       .catch(() => setSpeciesOccurrences([]));
   }, [searchParams, speciesFilter]);
 
-  // Fetch pollution data (forceRefresh=true bypasses server cache)
-  const load = useCallback(async (forceRefresh = false) => {
-    setLoading(true);
-    setFetchError('');
-
-    try {
-      const response = await getPollutionMap({
-        reefBelt,
-        ...(forceRefresh ? { refresh: 'true' } : {}),
-      });
-      const data = response?.data ?? response;
-
-      let apiHotspots;
-
-      if (Array.isArray(data?.hotspots)) {
-        apiHotspots = data.hotspots;
-      } else if (Array.isArray(data)) {
-        apiHotspots = data;
-      } else {
-        throw new Error('Unexpected pollution API response');
-      }
-
-      if (apiHotspots.length > 0) {
-        setHotspots(apiHotspots);
-
-        const calculatedTotal = apiHotspots.reduce(
-          (sum, hotspot) =>
-            sum + (Number(hotspot.count) || 0),
-          0
-        );
-
-        setTotal(
-          Number(data?.totalReadings) || calculatedTotal
-        );
-        setLastUpdated(data?.fetchedAt ? new Date(data.fetchedAt) : new Date());
-        setSourceNote(
-          data?.sourceNote ||
-            'Archived field observations fetched from NOAA NCEI Marine Microplastics (not live sensors).'
-        );
-        setUsingFallback(false);
-      } else {
-        setHotspots(FALLBACK_HOTSPOTS);
-        setTotal(FALLBACK_TOTAL);
-        setUsingFallback(true);
-      }
-    } catch (error) {
-      console.warn(
-        'Backend unavailable. Loading demo data.',
-        error
-      );
-      setFetchError('Live API unreachable — showing local demo fallback.');
-      setHotspots(DEMO_HOTSPOTS);
-      setTotal(
-        DEMO_HOTSPOTS.reduce(
-          (sum, hotspot) => sum + hotspot.count,
-          0
-        )
-      );
-      setUsingFallback(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [reefBelt]);
-
-  // Initial load and visibility-aware automatic refresh
   useEffect(() => {
     load(false);
     loadCommunityCorals();
 
-    const timer = setInterval(() => {
+    const pollTimer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         load(false);
         loadCommunityCorals();
       }
     }, REFRESH_MS);
+
+    const pingTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        axiosInstance.get('/health').catch(() => {});
+      }
+    }, KEEP_ALIVE_MS);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -295,210 +228,179 @@ export default function MarineMapView({
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      clearInterval(timer);
+      clearInterval(pollTimer);
+      clearInterval(pingTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [load, loadCommunityCorals]);
 
-  // Filter hotspots
-
   const shown = useMemo(
     () =>
       hotspots.filter(
-        (hotspot) =>
-          Number(hotspot.score) >= minScore &&
-          (!reefBelt ||
-            (hotspot.lat >= -32 && hotspot.lat <= 32))
+        (h) =>
+          Number(h.score) >= minScore &&
+          (!reefBelt || (h.lat >= -32 && h.lat <= 32))
       ),
     [hotspots, minScore, reefBelt]
   );
 
-  // Average pollution score
+  const avgScore = useMemo(() => {
+    if (!shown.length) return 0;
+    if (minScore === 0 && serverAvgScore > 0) return serverAvgScore;
+    return Math.round(shown.reduce((s, h) => s + (Number(h.score) || 0), 0) / shown.length);
+  }, [shown, minScore, serverAvgScore]);
 
-  const avg = shown.length
-    ? Math.round(
-        shown.reduce(
-          (sum, hotspot) =>
-            sum + (Number(hotspot.score) || 0),
-          0
-        ) / shown.length
-      )
-    : 0;
-
-  const shownReadings = shown.reduce(
-    (sum, hotspot) =>
-      sum + (Number(hotspot.count) || 0),
-    0
+  const filteredReadingsCount = useMemo(
+    () => (minScore === 0 && totalReadings > 0 ? totalReadings : shown.reduce((s, h) => s + (Number(h.count) || 0), 0)),
+    [shown, minScore, totalReadings]
   );
 
-  // ==========================================================
-  // RENDER
-  // ==========================================================
-
   return (
-    <div
-      className={`relative overflow-hidden rounded-2xl border border-teal-900/40 bg-[#06222a] ${className}`}
-    >
-      {/* MAP */}
-
+    <div className={`relative h-[680px] w-full overflow-hidden rounded-2xl border border-teal-900/40 bg-[#06222a] ${className}`}>
       <MapContainer
         center={[10, 90]}
-        zoom={3}
+        zoom={2}
         minZoom={2}
         worldCopyJump
         zoomControl={false}
         className="h-full w-full bg-[#06222a]"
       >
-        {/* ESRI Ocean Base Map */}
-
-        <TileLayer
-          attribution='Tiles &copy; <a href="https://www.esri.com">Esri</a>, Garmin, GEBCO, NOAA NGDC'
-          url="https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}"
-          maxZoom={18}
-          keepBuffer={4}
-        />
-
+        <MapLifecycle onZoomChange={setZoom} />
         <FlyTo target={selected} />
 
-        {/* CORAL REEFS LAYER (UNEP-WCMC / WRI / TNC / WorldFish) */}
+        {/* Basemap with fallback */}
+        {!tileFallback ? (
+          <TileLayer
+            attribution='Tiles &copy; <a href="https://www.esri.com">Esri</a>, Garmin, GEBCO, NOAA NGDC'
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}"
+            maxZoom={18}
+            keepBuffer={4}
+            eventHandlers={{
+              tileerror: () => {
+                tileErrCount.current += 1;
+                if (tileErrCount.current >= 6) setTileFallback(true);
+              },
+            }}
+          />
+        ) : (
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={18}
+          />
+        )}
+
+        {/* Dedicated panes with explicit z-index ordering */}
+        <Pane name="reefPane" style={{ zIndex: 400 }} />
+        <Pane name="hotspotsPane" style={{ zIndex: 650 }} />
+        <Pane name="communityPane" style={{ zIndex: 660 }} />
+        <Pane name="speciesPane" style={{ zIndex: 670 }} />
+
+        {/* Layer 1: Coral Reefs (UNEP-WCMC / WRI / TNC / WorldFish) */}
         <CoralReefLayer
           enabled={showReefs}
+          pane="reefPane"
           highlightNearPollution={highlightNearPollution}
           highPollutionSpots={shown}
           onStatusChange={setReefStatus}
         />
 
-        {/* HOTSPOT MARKERS */}
-
-        {showMicroplastics && (
-          <MarkerClusterGroup chunkedLoading>
-          {shown.map((hotspot) => {
-            const color = scoreColor(hotspot.score);
-            const radius =
-              90_000 + Number(hotspot.score) * 2_500;
-
+        {/* Layer 2a: Microplastics glow halos (kept outside MarkerClusterGroup) */}
+        {showMicroplastics &&
+          shown.slice(0, 400).map((h) => {
+            const color = scoreColor(h.score);
             return (
-              <Fragment key={hotspot.id}>
-                {/* Outer glow */}
+              <Circle
+                key={`halo-${h.id}`}
+                pane="hotspotsPane"
+                center={[h.lat, h.lng]}
+                radius={75_000 + Number(h.score) * 2_000}
+                pathOptions={{ stroke: false, fillColor: color, fillOpacity: 0.14 }}
+                interactive={false}
+              />
+            );
+          })}
 
-                <Circle
-                  center={[hotspot.lat, hotspot.lng]}
-                  radius={radius}
-                  pathOptions={{
-                    stroke: false,
-                    fillColor: color,
-                    fillOpacity: 0.1,
-                  }}
-                  interactive={false}
-                />
-
-                {/* Inner glow */}
-
-                <Circle
-                  center={[hotspot.lat, hotspot.lng]}
-                  radius={radius * 0.45}
-                  pathOptions={{
-                    stroke: false,
-                    fillColor: color,
-                    fillOpacity: 0.2,
-                  }}
-                  interactive={false}
-                />
-
-                {/* Hotspot marker */}
-
+        {/* Layer 2b: Clustered Microplastics Hotspot Markers */}
+        {showMicroplastics && shown.length > 0 && (
+          <MarkerClusterGroup chunkedLoading maxClusterRadius={45}>
+            {shown.map((h) => {
+              const color = scoreColor(h.score);
+              return (
                 <CircleMarker
-                  center={[hotspot.lat, hotspot.lng]}
-                  radius={4 + Number(hotspot.score) / 25}
+                  key={h.id}
+                  pane="hotspotsPane"
+                  center={[h.lat, h.lng]}
+                  radius={5 + Number(h.score) / 22}
                   pathOptions={{
-                    color: '#fff',
+                    color: '#ffffff',
                     weight: 1.5,
                     fillColor: color,
-                    fillOpacity: 1,
+                    fillOpacity: 0.92,
                   }}
-                  eventHandlers={{
-                    click: () => setSelected(hotspot),
-                  }}
+                  eventHandlers={{ click: () => setSelected(h) }}
                 >
                   <Tooltip direction="top" offset={[0, -4]}>
-                    <span className="font-semibold">
-                      {hotspot.name}
-                    </span>
+                    <span className="font-semibold">{h.name}</span>
                     <br />
                     <span className="text-xs text-slate-500">
-                      {label(hotspot)}
+                      {h.concentrationClass || h.pollutionSeverity} · {coordLabel(h)}
                     </span>
                   </Tooltip>
-
-                  <Popup closeButton={false} minWidth={200}>
-                    <div>
-                      <h3 className="text-sm font-bold">
-                        {hotspot.name}
-                      </h3>
-
+                  <Popup closeButton={false} minWidth={220}>
+                    <div className="text-slate-800">
+                      <h3 className="text-sm font-bold">{h.name}</h3>
                       <p className="text-xs text-slate-500">
-                        {hotspot.location || 'Unknown location'}
-                        {' · '}
-                        {label(hotspot)}
+                        {h.location || 'Global Ocean'} · {coordLabel(h)}
                       </p>
-
-                      <p
-                        className="mt-1 text-xs font-medium"
-                        style={{ color }}
-                      >
-                        {hotspot.pollutionSeverity || 'Unknown'}
-                        {' — Score '}
-                        {hotspot.score}/100
+                      <p className="mt-1 text-xs font-semibold" style={{ color }}>
+                        {h.concentrationClass || h.pollutionSeverity} — Class Score {h.score}/100
                       </p>
-
                       <div className="my-2 h-1.5 rounded bg-slate-200">
                         <div
                           className="h-full rounded"
-                          style={{
-                            width: `${Math.min(
-                              Math.max(Number(hotspot.score), 0),
-                              100
-                            )}%`,
-                            background: color,
-                          }}
+                          style={{ width: `${Math.min(Math.max(Number(h.score), 0), 100)}%`, background: color }}
                         />
                       </div>
-
-                      <p className="text-xs text-slate-500">
-                        {hotspot.count || 0} debris readings
-                        {hotspot.scans > 0 &&
-                          ` · ${hotspot.scans} from user scans`}
+                      <p className="text-xs text-slate-600">
+                        {h.count || 1} NOAA reading{h.count === 1 ? '' : 's'}
+                        {h.measurement != null && h.unit ? ` · ${h.measurement} ${h.unit}` : ''}
                       </p>
+                      {(h.medium || h.method) && (
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {[h.medium, h.method].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                      {h.latestDate && (
+                        <p className="text-[11px] text-slate-500">Latest sample: {h.latestDate}</p>
+                      )}
+                      {h.shortReference && (
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Source:{' '}
+                          {h.accessionLink ? (
+                            <a href={h.accessionLink} target="_blank" rel="noreferrer" className="text-teal-700 underline">
+                              {h.shortReference}
+                            </a>
+                          ) : (
+                            h.shortReference
+                          )}
+                        </p>
+                      )}
                     </div>
                   </Popup>
                 </CircleMarker>
-              </Fragment>
-            );
-          })}
+              );
+            })}
           </MarkerClusterGroup>
         )}
 
-        {/* OBIS OCCURRENCES FOR SELECTED SPECIES */}
-        {speciesOccurrences.length > 0 &&
-          speciesOccurrences.map((o, idx) => (
-            <CircleMarker
-              key={`obis-${idx}`}
-              center={[o.lat, o.lng]}
-              radius={5}
-              pathOptions={{ color: '#fff', weight: 1, fillColor: '#a855f7', fillOpacity: 0.85 }}
-            >
-              <Tooltip>
-                🧬 {speciesFilter} · {o.country || 'OBIS'} {o.year ? `(${o.year})` : ''}
-              </Tooltip>
-            </CircleMarker>
-          ))}
-
-        {/* COMMUNITY CORAL PHOTO MARKERS */}
+        {/* Layer 3: Community Coral Photo Markers */}
         {showCommunityPhotos && communityCorals.length > 0 && (
           <MarkerClusterGroup chunkedLoading>
             {communityCorals.map((obs) => (
               <Marker
                 key={`obs-${obs.id}`}
+                pane="communityPane"
                 position={[obs.lat, obs.lng]}
                 icon={coralPhotoIcon(obs.health)}
               >
@@ -511,6 +413,7 @@ export default function MarineMapView({
                       <img
                         src={obs.image_url}
                         alt={obs.species_name || 'Community coral observation'}
+                        loading="lazy"
                         className="h-32 w-full rounded-lg object-cover"
                       />
                     )}
@@ -529,9 +432,24 @@ export default function MarineMapView({
             ))}
           </MarkerClusterGroup>
         )}
+
+        {/* Layer 4: OBIS Species Occurrences (when linked from Species Catalog) */}
+        {speciesOccurrences.map((o, idx) => (
+          <CircleMarker
+            key={`obis-${idx}`}
+            pane="speciesPane"
+            center={[o.lat, o.lng]}
+            radius={5}
+            pathOptions={{ color: '#fff', weight: 1, fillColor: '#a855f7', fillOpacity: 0.85 }}
+          >
+            <Tooltip>
+              🧬 {speciesFilter} · {o.country || 'OBIS'} {o.year ? `(${o.year})` : ''}
+            </Tooltip>
+          </CircleMarker>
+        ))}
       </MapContainer>
 
-      {/* MOBILE COLLAPSE TOGGLE */}
+      {/* Mobile sidebar toggle */}
       <button
         type="button"
         onClick={() => setPanelOpen((open) => !open)}
@@ -542,38 +460,45 @@ export default function MarineMapView({
         {panelOpen ? 'Hide controls' : 'Map controls'}
       </button>
 
-      {/* SIDEBAR */}
-
+      {/* Sidebar */}
       <aside
         id="map-controls-sidebar"
         className={`${
           panelOpen ? 'flex' : 'hidden md:flex'
-        } absolute left-3 top-3 z-[1000] max-h-[calc(100%-3rem)] w-72 flex-col overflow-hidden rounded-2xl border border-teal-200/15 bg-[#071f26]/90 text-slate-100 backdrop-blur`}
+        } absolute left-3 top-3 z-[1000] max-h-[calc(100%-1.5rem)] w-72 flex-col overflow-hidden rounded-2xl border border-teal-200/15 bg-[#071f26]/92 text-slate-100 backdrop-blur`}
       >
-
-        {/* Header */}
-
         <div className="p-4">
-          <h2 className="font-serif text-xl font-bold tracking-tight">
-            Reef pollution map
-          </h2>
-
+          <h2 className="font-serif text-xl font-bold tracking-tight">Reef pollution map</h2>
           <p className="mt-1 text-xs text-teal-100/60">
-            Brighter areas have more pollution.
-            Select one for details.
+            Brighter areas have higher microplastics concentration classes.
           </p>
 
-          {usingFallback ? (
-            <p className="mt-2 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-200">
-              {fetchError || 'Showing illustrative demo data — backend unavailable.'}
-            </p>
-          ) : (
-            <p className="mt-2 rounded-lg bg-teal-900/40 px-2.5 py-1.5 text-[11px] text-teal-200/90">
-              {sourceNote || 'Archived NOAA NCEI field observations (fetched live, not real-time sensors).'}
+          {wakingServer && (
+            <p role="status" className="mt-2 rounded-lg bg-teal-900/50 px-2.5 py-1.5 text-[11px] text-teal-200">
+              Waking up the server (cold start can take 30–60s)…
             </p>
           )}
 
-          {lastUpdated && !usingFallback && (
+          {fetchError ? (
+            <div role="alert" className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/15 px-2.5 py-2 text-[11px] text-rose-200">
+              <p>{fetchError}</p>
+              <button
+                type="button"
+                onClick={() => load(true)}
+                className="mt-1.5 rounded bg-rose-500/30 px-2 py-0.5 font-semibold text-white hover:bg-rose-500/50"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            sourceNote && (
+              <p className="mt-2 rounded-lg bg-teal-900/40 px-2.5 py-1.5 text-[11px] text-teal-200/90">
+                {sourceNote}
+              </p>
+            )
+          )}
+
+          {lastUpdated && !fetchError && (
             <p className="mt-1.5 text-[10px] text-teal-100/50">
               Last updated: {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </p>
@@ -591,44 +516,27 @@ export default function MarineMapView({
               </button>
             </div>
           )}
-
-          {loading && (
-            <p className="mt-1 text-[11px] text-teal-100/40">
-              Refreshing...
-            </p>
-          )}
         </div>
 
         {/* Statistics */}
-
         <div className="grid grid-cols-3 border-y border-teal-200/15 text-center">
           {[
-            { label: 'hotspots', value: shown.length },
-            { label: 'avg score', value: avg },
-            { label: 'readings', value: total.toLocaleString() },
+            { label: 'hotspots', value: shown.length.toLocaleString() },
+            { label: 'avg score', value: avgScore },
+            { label: 'readings', value: filteredReadingsCount.toLocaleString() },
           ].map((stat, index, array) => (
             <div
               key={stat.label}
-              className={`p-3 ${
-                index < array.length - 1
-                  ? 'border-r border-teal-200/15'
-                  : ''
-              }`}
+              className={`p-3 ${index < array.length - 1 ? 'border-r border-teal-200/15' : ''}`}
             >
-              <b className="block font-serif text-xl">
-                {stat.value}
-              </b>
-
-              <span className="text-[11px] text-teal-100/60">
-                {stat.label}
-              </span>
+              <b className="block font-serif text-lg">{stat.value}</b>
+              <span className="text-[11px] text-teal-100/60">{stat.label}</span>
             </div>
           ))}
         </div>
 
-        {/* Filters & Map Layers */}
-
-        <div className="space-y-3 border-b border-teal-200/15 p-4">
+        {/* Layers & Filters */}
+        <div className="space-y-2.5 border-b border-teal-200/15 p-4">
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-300/80">
               Map layers
@@ -673,8 +581,8 @@ export default function MarineMapView({
                 onChange={(e) => setShowCommunityPhotos(e.target.checked)}
                 className="accent-teal-300"
               />
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-cyan-300" aria-hidden="true" />
-              Community coral photos
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              Community coral photos ({communityCorals.length})
             </label>
             {showReefs && reefStatus.zoomHint && (
               <p className="text-[10px] text-teal-200/70">Zoom in (level 3+) to load coral reef polygons.</p>
@@ -684,27 +592,21 @@ export default function MarineMapView({
             )}
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs pt-1 border-t border-teal-200/10">
+          <label className="flex cursor-pointer items-center gap-2 border-t border-teal-200/10 pt-2 text-xs">
             <input
               type="checkbox"
               checked={reefBelt}
-              onChange={(event) =>
-                setReefBelt(event.target.checked)
-              }
+              onChange={(e) => setReefBelt(e.target.checked)}
               className="accent-teal-300"
             />
             Reef belt only (32°N to 32°S)
           </label>
 
           <div>
-            <label
-              htmlFor="minScore"
-              className="flex justify-between text-xs text-teal-100/60"
-            >
+            <label htmlFor="minScore" className="flex justify-between text-xs text-teal-100/60">
               <span>Minimum class score</span>
               <span>{minScore}</span>
             </label>
-
             <input
               id="minScore"
               type="range"
@@ -712,58 +614,49 @@ export default function MarineMapView({
               max="90"
               step="5"
               value={minScore}
-              onChange={(event) =>
-                setMinScore(Number(event.target.value))
-              }
-              className="mt-2 w-full accent-teal-300"
+              onChange={(e) => setMinScore(Number(e.target.value))}
+              className="mt-1.5 w-full accent-teal-300"
             />
           </div>
         </div>
 
         {/* Hotspot list */}
-
         <div className="flex-1 overflow-y-auto px-2 pb-3">
-          {shown.length === 0 && (
-            <p className="p-3 text-sm text-teal-100/60">
-              Nothing at this score threshold — lower the
-              slider to see more.
+          {loading && hotspots.length === 0 && (
+            <p className="p-3 text-xs text-teal-100/60">Loading NOAA NCEI hotspots…</p>
+          )}
+          {!loading && shown.length === 0 && !fetchError && (
+            <p className="p-3 text-xs text-teal-100/60">
+              No hotspots match the current filter — lower the minimum score slider or disable the reef belt filter.
             </p>
           )}
-
-          {shown.slice(0, 60).map((hotspot) => (
+          {shown.slice(0, 60).map((h) => (
             <button
-              key={hotspot.id}
-              onClick={() => setSelected({ ...hotspot })}
+              key={h.id}
+              type="button"
+              onClick={() => setSelected({ ...h, zoom: Math.max(zoom, 5) })}
               className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-teal-300/10 focus-visible:outline-none"
             >
               <span
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold text-[#1a0f08]"
-                style={{
-                  background: scoreColor(hotspot.score),
-                }}
+                style={{ background: scoreColor(h.score) }}
               >
-                {hotspot.score}
+                {h.score}
               </span>
-
-              <span className="text-sm leading-tight">
-                {hotspot.name}
-
-                <small className="block text-xs text-teal-100/50">
-                  {hotspot.count || 0} readings
-                </small>
+              <span className="min-w-0 text-sm leading-tight">
+                <span className="block truncate">{h.name}</span>
+                <small className="block text-xs text-teal-100/50">{h.count || 1} readings</small>
               </span>
             </button>
           ))}
         </div>
 
-        {/* Footer & Attribution */}
-
+        {/* Footer */}
         <div className="border-t border-teal-200/15 px-4 py-2">
           <div className="flex justify-between">
             <span className="self-center text-[10px] text-teal-100/50">
-              {shownReadings.toLocaleString()} filtered readings
+              {filteredReadingsCount.toLocaleString()} readings shown
             </span>
-
             <button
               type="button"
               onClick={() => load(true)}
@@ -771,7 +664,7 @@ export default function MarineMapView({
               aria-label="Force refresh microplastics data"
               className="rounded-full border border-teal-200/20 px-3 py-1 text-xs hover:border-teal-300 disabled:opacity-40"
             >
-              {loading ? 'Refreshing...' : 'Refresh'}
+              {loading ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
           <p className="mt-1.5 text-[9px] leading-tight text-teal-100/40">

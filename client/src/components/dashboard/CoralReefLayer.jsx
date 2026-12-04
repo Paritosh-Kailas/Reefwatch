@@ -31,6 +31,7 @@ function getFeatureRepresentativePoint(feature) {
 
 export default function CoralReefLayer({
   enabled,
+  pane = 'reefPane',
   highlightNearPollution,
   highPollutionSpots = [],
   onStatusChange,
@@ -128,6 +129,7 @@ export default function CoralReefLayer({
   return (
     <GeoJSON
       key={`${renderKey}-${highlightNearPollution}-${severeSpots.length}`}
+      pane={pane}
       data={geojson}
       style={(feature) => {
         if (highlightNearPollution && severeSpots.length > 0) {
