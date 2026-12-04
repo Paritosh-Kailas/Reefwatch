@@ -17,7 +17,7 @@ const parseMicroplastics = () => {
             lat: parseFloat(data.Latitude),
             lng: parseFloat(data.Longitude),
             score: parseFloat(data.Concentration) || 0,
-            id: `sample-${results.length}`
+            id: `ncei-${results.length}`
           });
         }
       })
