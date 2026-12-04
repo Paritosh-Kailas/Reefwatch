@@ -12,6 +12,7 @@ import {
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import 'leaflet/dist/leaflet.css';
 import { getPollutionMap } from '../../api/pollutionApi';
+import CoralReefLayer from './CoralReefLayer';
 
 // ============================================================
 // FALLBACK DATA
@@ -113,8 +114,8 @@ function FlyTo({ target }) {
   const map = useMap();
 
   useEffect(() => {
-    if (target) {
-      map.flyTo([target.lat, target.lng], 5, {
+    if (target && Number.isFinite(target.lat) && Number.isFinite(target.lng)) {
+      map.flyTo([target.lat, target.lng], target.zoom || 5, {
         duration: 1.1,
       });
     }
@@ -144,6 +145,14 @@ export default function MarineMapView({
   const [lastUpdated, setLastUpdated] = useState(null);
   const [sourceNote, setSourceNote] = useState('');
   const [fetchError, setFetchError] = useState('');
+
+  // Phase 2: Multi-layer toggles & mobile collapsible panel
+  const [showMicroplastics, setShowMicroplastics] = useState(true);
+  const [showReefs, setShowReefs] = useState(true);
+  const [showCommunityPhotos, setShowCommunityPhotos] = useState(true);
+  const [highlightNearPollution, setHighlightNearPollution] = useState(true);
+  const [reefStatus, setReefStatus] = useState({ loading: false, count: 0, zoomHint: false, error: '' });
+  const [panelOpen, setPanelOpen] = useState(true);
 
   // Fetch pollution data (forceRefresh=true bypasses server cache)
   const load = useCallback(async (forceRefresh = false) => {
@@ -292,9 +301,18 @@ export default function MarineMapView({
 
         <FlyTo target={selected} />
 
+        {/* CORAL REEFS LAYER (UNEP-WCMC / WRI / TNC / WorldFish) */}
+        <CoralReefLayer
+          enabled={showReefs}
+          highlightNearPollution={highlightNearPollution}
+          highPollutionSpots={shown}
+          onStatusChange={setReefStatus}
+        />
+
         {/* HOTSPOT MARKERS */}
 
-        <MarkerClusterGroup chunkedLoading>
+        {showMicroplastics && (
+          <MarkerClusterGroup chunkedLoading>
           {shown.map((hotspot) => {
             const color = scoreColor(hotspot.score);
             const radius =
@@ -398,12 +416,29 @@ export default function MarineMapView({
               </Fragment>
             );
           })}
-        </MarkerClusterGroup>
+          </MarkerClusterGroup>
+        )}
       </MapContainer>
+
+      {/* MOBILE COLLAPSE TOGGLE */}
+      <button
+        type="button"
+        onClick={() => setPanelOpen((open) => !open)}
+        aria-expanded={panelOpen}
+        aria-controls="map-controls-sidebar"
+        className="absolute right-3 top-3 z-[1001] rounded-full border border-teal-200/20 bg-[#071f26]/90 px-3 py-1.5 text-xs font-medium text-teal-100 backdrop-blur hover:border-teal-300 md:hidden"
+      >
+        {panelOpen ? 'Hide controls' : 'Map controls'}
+      </button>
 
       {/* SIDEBAR */}
 
-      <aside className="absolute left-3 top-3 z-[1000] flex max-h-[calc(100%-1.5rem)] w-72 flex-col overflow-hidden rounded-2xl border border-teal-200/15 bg-[#071f26]/90 text-slate-100 backdrop-blur">
+      <aside
+        id="map-controls-sidebar"
+        className={`${
+          panelOpen ? 'flex' : 'hidden md:flex'
+        } absolute left-3 top-3 z-[1000] max-h-[calc(100%-3rem)] w-72 flex-col overflow-hidden rounded-2xl border border-teal-200/15 bg-[#071f26]/90 text-slate-100 backdrop-blur`}
+      >
 
         {/* Header */}
 
@@ -467,10 +502,65 @@ export default function MarineMapView({
           ))}
         </div>
 
-        {/* Filters */}
+        {/* Filters & Map Layers */}
 
-        <div className="space-y-3 p-4">
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <div className="space-y-3 border-b border-teal-200/15 p-4">
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-300/80">
+              Map layers
+            </p>
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={showMicroplastics}
+                onChange={(e) => setShowMicroplastics(e.target.checked)}
+                className="accent-teal-300"
+              />
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400" aria-hidden="true" />
+              Microplastics hotspots (NOAA)
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={showReefs}
+                onChange={(e) => setShowReefs(e.target.checked)}
+                className="accent-teal-300"
+              />
+              <span className="inline-block h-2.5 w-2.5 rounded-sm bg-teal-400" aria-hidden="true" />
+              Coral reefs (UNEP-WCMC)
+              {reefStatus.loading && <span className="text-[10px] text-teal-300/70">…</span>}
+            </label>
+            {showReefs && (
+              <label className="ml-5 flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={highlightNearPollution}
+                  onChange={(e) => setHighlightNearPollution(e.target.checked)}
+                  className="accent-rose-400"
+                />
+                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-500" aria-hidden="true" />
+                Highlight reefs ≤50 km from high microplastics
+              </label>
+            )}
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={showCommunityPhotos}
+                onChange={(e) => setShowCommunityPhotos(e.target.checked)}
+                className="accent-teal-300"
+              />
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-cyan-300" aria-hidden="true" />
+              Community coral photos
+            </label>
+            {showReefs && reefStatus.zoomHint && (
+              <p className="text-[10px] text-teal-200/70">Zoom in (level 3+) to load coral reef polygons.</p>
+            )}
+            {showReefs && reefStatus.error && (
+              <p className="text-[10px] text-rose-300">{reefStatus.error}</p>
+            )}
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs pt-1 border-t border-teal-200/10">
             <input
               type="checkbox"
               checked={reefBelt}
@@ -487,7 +577,7 @@ export default function MarineMapView({
               htmlFor="minScore"
               className="flex justify-between text-xs text-teal-100/60"
             >
-              <span>Minimum pollution score</span>
+              <span>Minimum class score</span>
               <span>{minScore}</span>
             </label>
 
@@ -542,22 +632,27 @@ export default function MarineMapView({
           ))}
         </div>
 
-        {/* Footer */}
+        {/* Footer & Attribution */}
 
-        <div className="flex justify-between border-t border-teal-200/15 px-4 py-2">
-          <span className="self-center text-[10px] text-teal-100/50">
-            {shownReadings.toLocaleString()} filtered readings
-          </span>
+        <div className="border-t border-teal-200/15 px-4 py-2">
+          <div className="flex justify-between">
+            <span className="self-center text-[10px] text-teal-100/50">
+              {shownReadings.toLocaleString()} filtered readings
+            </span>
 
-          <button
-            type="button"
-            onClick={() => load(true)}
-            disabled={loading}
-            aria-label="Force refresh microplastics data"
-            className="rounded-full border border-teal-200/20 px-3 py-1 text-xs hover:border-teal-300 disabled:opacity-40"
-          >
-            {loading ? 'Refreshing...' : 'Refresh'}
-          </button>
+            <button
+              type="button"
+              onClick={() => load(true)}
+              disabled={loading}
+              aria-label="Force refresh microplastics data"
+              className="rounded-full border border-teal-200/20 px-3 py-1 text-xs hover:border-teal-300 disabled:opacity-40"
+            >
+              {loading ? 'Refreshing...' : 'Refresh'}
+            </button>
+          </div>
+          <p className="mt-1.5 text-[9px] leading-tight text-teal-100/40">
+            Data: NOAA NCEI · UNEP-WCMC / WRI / TNC / WorldFish · Esri / OpenStreetMap
+          </p>
         </div>
       </aside>
     </div>

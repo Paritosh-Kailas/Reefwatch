@@ -12,6 +12,7 @@ const pollutionRoutes = require('./routes/pollutionroutes');
 const coralRoutes = require('./routes/coralroutes');
 const speciesRoutes = require('./routes/speciesroutes');
 const reportRoutes = require('./routes/reportroutes');
+const reefsRoutes = require('./routes/reefsroutes');
 
 // Error handler
 const errorHandler = require('./middleware/errormiddleware');
@@ -60,6 +61,7 @@ app.use('/api/pollution', pollutionRoutes);
 app.use('/api/coral', coralRoutes);
 app.use('/api/species', speciesRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/reefs', reefsRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
