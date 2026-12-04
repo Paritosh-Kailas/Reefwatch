@@ -10,13 +10,39 @@ const speciesSchema = new mongoose.Schema(
     },
     commonName: {
       type: String,
-      required: [true, 'Common name is required'],
       trim: true,
+      default: '',
+    },
+    commonNames: {
+      type: [String],
+      default: [],
     },
     family: {
       type: String,
       trim: true,
       default: 'Unknown',
+      index: true,
+    },
+    genus: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
+    order: {
+      type: String,
+      trim: true,
+      default: 'Scleractinia',
+    },
+    aphiaId: {
+      type: Number,
+      default: null,
+      index: true,
+    },
+    gbifKey: {
+      type: Number,
+      default: null,
+      index: true,
     },
     category: {
       type: String,
@@ -53,6 +79,6 @@ const speciesSchema = new mongoose.Schema(
   }
 );
 
-speciesSchema.index({ scientificName: 'text', commonName: 'text' });
+speciesSchema.index({ scientificName: 'text', commonName: 'text', commonNames: 'text', family: 'text', genus: 'text' });
 
 module.exports = mongoose.model('Species', speciesSchema);

@@ -34,7 +34,7 @@ export default function SpeciesDetailPage() {
   if (loading) {
     return (
       <main className="mx-auto max-w-5xl px-4 py-16 text-center text-slate-400">
-        Loading species taxonomy and OBIS distribution…
+        Loading species taxonomy, licensed photos, and OBIS distribution…
       </main>
     );
   }
@@ -97,9 +97,29 @@ export default function SpeciesDetailPage() {
           </div>
         )}
 
-        {detail.description && (
-          <p className="mt-4 text-sm leading-relaxed text-slate-300">{detail.description}</p>
-        )}
+        {/* Real description from Wikipedia or explicit unavailable state */}
+        <div className="mt-4 rounded-xl border border-teal-900/40 bg-[#061a22] p-4">
+          {detail.description ? (
+            <>
+              <p className="text-sm leading-relaxed text-slate-300">{detail.description}</p>
+              {detail.descriptionSource?.url && (
+                <p className="mt-2 text-xs text-slate-400">
+                  Source:{' '}
+                  <a
+                    href={detail.descriptionSource.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-teal-300 underline"
+                  >
+                    {detail.descriptionSource.name} ↗
+                  </a>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-400">No description available.</p>
+          )}
+        </div>
 
         {/* Source links */}
         <div className="mt-5 flex flex-wrap gap-3 text-xs">
@@ -121,25 +141,48 @@ export default function SpeciesDetailPage() {
         </div>
       </section>
 
-      {/* Photos & OBIS Map */}
+      {/* Licensed Photos & OBIS Map */}
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <section className="rounded-2xl border border-teal-900/50 bg-[#071f26] p-5">
-          <h2 className="mb-3 font-serif text-lg font-bold text-teal-100">Reference photos (GBIF)</h2>
+          <h2 className="mb-3 font-serif text-lg font-bold text-teal-100">
+            Licensed coral photos ({detail.images?.length || 0})
+          </h2>
           {detail.images?.length > 0 ? (
-            <div className="grid grid-cols-2 gap-3">
-              {detail.images.map((img, i) => (
-                <img
-                  key={i}
-                  src={img.url}
-                  alt={`${detail.scientificName} reference ${i + 1}`}
-                  className="h-36 w-full rounded-xl object-cover"
-                />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {detail.images.slice(0, 6).map((img, i) => (
+                <figure key={i} className="overflow-hidden rounded-xl border border-teal-900/40 bg-[#061a22]">
+                  <img
+                    src={img.url}
+                    alt={`${detail.scientificName} (${img.source})`}
+                    loading="lazy"
+                    className="h-40 w-full object-cover"
+                  />
+                  <figcaption className="p-2.5 text-[11px] leading-snug text-slate-300">
+                    <p className="truncate font-medium text-teal-100">{img.attribution}</p>
+                    <p className="mt-0.5 text-slate-400">
+                      License: <span className="font-semibold text-teal-300">{img.license}</span>
+                      {img.sourceUrl && (
+                        <>
+                          {' · '}
+                          <a
+                            href={img.sourceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-teal-300 underline"
+                          >
+                            {img.source} ↗
+                          </a>
+                        </>
+                      )}
+                    </p>
+                  </figcaption>
+                </figure>
               ))}
             </div>
           ) : (
             <div className="flex h-44 flex-col items-center justify-center rounded-xl bg-[#061a22] text-slate-400">
-              <span className="text-4xl">🪸</span>
-              <p className="mt-2 text-xs">No reference photos available from GBIF.</p>
+              <span className="text-4xl" aria-hidden="true">🪸</span>
+              <p className="mt-2 text-xs">No open-licensed photo found in iNaturalist, GBIF, or Wikimedia.</p>
             </div>
           )}
         </section>

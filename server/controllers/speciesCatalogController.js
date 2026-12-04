@@ -1,18 +1,20 @@
 /**
  * Coral Species Catalog Controller
- * Proxies and caches public REST APIs:
- *  - WoRMS (marinespecies.org/rest) — Scleractinia (AphiaID 1363) taxonomy & children
- *  - OBIS (api.obis.org/v3) — geolocated occurrence records
- *  - GBIF (api.gbif.org/v1) — vernacular names, media images, threat status
+ * Full Scleractinia search & detail proxy using MongoDB (`Species` + `SpeciesMedia`),
+ * WoRMS REST API, OBIS v3 API, GBIF v1 API, iNaturalist, and Wikipedia REST API.
  */
 const https = require('https');
+const mongoose = require('mongoose');
+const Species = require('../models/species');
+const { getSpeciesMedia } = require('../services/speciesMediaService');
 
 const WORMS_BASE = 'https://www.marinespecies.org/rest';
 const OBIS_BASE = 'https://api.obis.org/v3';
 const GBIF_BASE = 'https://api.gbif.org/v1';
 
 const SCLERACTINIA_APHIA_ID = 1363;
-const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const GBIF_SCLERACTINIA_KEY = 714;
+const CACHE_TTL_MS = 30 * 60 * 1000;
 const apiCache = new Map();
 
 function fetchJson(url) {
@@ -32,7 +34,7 @@ function fetchJson(url) {
         timeout: 10000,
       },
       (res) => {
-        if (res.statusCode === 204) {
+        if (res.statusCode === 204 || res.statusCode === 404) {
           res.resume();
           return resolve(null);
         }
@@ -48,7 +50,7 @@ function fetchJson(url) {
         res.on('end', () => {
           try {
             const parsed = body ? JSON.parse(body) : null;
-            if (apiCache.size > 200) {
+            if (apiCache.size > 300) {
               apiCache.delete(apiCache.keys().next().value);
             }
             apiCache.set(url, { ts: Date.now(), data: parsed });
@@ -64,115 +66,121 @@ function fetchJson(url) {
   });
 }
 
-// Curated seed of well-known stony corals (Scleractinia) for instant initial catalog browse
-// Enriched dynamically with WoRMS/GBIF data when queried
-const SEED_SPECIES_NAMES = [
-  'Acropora cervicornis',
-  'Acropora palmata',
-  'Acropora millepora',
-  'Porites lobata',
-  'Porites astreoides',
-  'Montastraea cavernosa',
-  'Orbicella annularis',
-  'Diploria labyrinthiformis',
-  'Pseudodiploria strigosa',
-  'Pocillopora damicornis',
-  'Stylophora pistillata',
-  'Seriatopora hystrix',
-  'Fungia fungites',
-  'Turbinaria mesenterina',
-  'Goniopora lobata',
-  'Euphyllia glabrescens',
-  'Favia fragum',
-  'Meandrina meandrites',
-  'Agaricia agaricites',
-  'Siderastrea siderea',
-  'Dendrogyra cylindrus',
-  'Madracis decactis',
-  'Tubastraea coccinea',
-  'Lophelia pertusa',
-];
-
-async function enrichSpeciesSummary(scientificName) {
-  const [wormsArr, gbifSearch] = await Promise.all([
-    fetchJson(`${WORMS_BASE}/AphiaRecordsByName/${encodeURIComponent(scientificName)}?like=false&marine_only=true`).catch(() => null),
-    fetchJson(`${GBIF_BASE}/species/search?q=${encodeURIComponent(scientificName)}&rank=SPECIES&limit=3`).catch(() => null),
-  ]);
-
-  const worms = Array.isArray(wormsArr) ? wormsArr.find((r) => r.status === 'accepted') || wormsArr[0] : null;
-  const gbif = gbifSearch?.results?.find((r) => r.canonicalName?.toLowerCase() === scientificName.toLowerCase()) || gbifSearch?.results?.[0];
-
-  let imageUrl = null;
-  if (gbif?.key) {
-    const media = await fetchJson(`${GBIF_BASE}/species/${gbif.key}/media?limit=3`).catch(() => null);
-    const img = media?.results?.find((m) => m.type === 'StillImage' && m.identifier);
-    if (img) imageUrl = img.identifier;
-  }
-
-  const vernacular = gbif?.vernacularNames?.find((v) => v.language === 'eng')?.vernacularName ||
-    gbif?.vernacularNames?.[0]?.vernacularName ||
-    null;
-
-  return {
-    aphiaId: worms?.AphiaID || null,
-    gbifKey: gbif?.key || null,
-    scientificName: worms?.scientificname || gbif?.canonicalName || scientificName,
-    commonName: vernacular,
-    authority: worms?.authority || gbif?.authorship || null,
-    rank: worms?.rank || gbif?.rank || 'Species',
-    family: worms?.family || gbif?.family || null,
-    genus: worms?.genus || gbif?.genus || scientificName.split(' ')[0],
-    order: worms?.order || 'Scleractinia',
-    conservationStatus: gbif?.threatStatuses?.[0] || null,
-    imageUrl,
-    wormsUrl: worms?.url || (worms?.AphiaID ? `https://www.marinespecies.org/aphia.php?p=taxdetails&id=${worms.AphiaID}` : null),
-  };
+async function getWormsFamilies() {
+  const children = await fetchJson(
+    `${WORMS_BASE}/AphiaChildrenByAphiaID/${SCLERACTINIA_APHIA_ID}?marine_only=true&offset=1`
+  ).catch(() => []);
+  return Array.isArray(children)
+    ? children.filter((c) => c.rank === 'Family').map((c) => c.scientificname).sort()
+    : [];
 }
 
 /**
- * GET /api/species/catalog?page=1&limit=12&family=...&genus=...
+ * GET /api/species/catalog
+ * Returns real total count of Scleractinia species + family filter options.
+ * If family or genus filter is specified, returns paginated matching species.
  */
 const listCatalog = async (req, res) => {
   try {
     const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(24, Math.max(1, Number(req.query.limit) || 12));
-    const familyFilter = String(req.query.family || '').trim().toLowerCase();
-    const genusFilter = String(req.query.genus || '').trim().toLowerCase();
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+    const familyFilter = String(req.query.family || '').trim();
+    const genusFilter = String(req.query.genus || '').trim();
 
-    // Also fetch WoRMS Scleractinia families for filter dropdown
-    const children = await fetchJson(
-      `${WORMS_BASE}/AphiaChildrenByAphiaID/${SCLERACTINIA_APHIA_ID}?marine_only=true&offset=1`
-    ).catch(() => []);
-    const families = Array.isArray(children)
-      ? children.filter((c) => c.rank === 'Family').map((c) => c.scientificname).sort()
-      : [];
-
-    // Filter seed list by genus first if provided, otherwise paginate then enrich
-    let candidates = [...SEED_SPECIES_NAMES];
-    if (genusFilter) {
-      candidates = candidates.filter((n) => n.toLowerCase().startsWith(genusFilter));
+    const dbReady = mongoose.connection.readyState === 1;
+    let dbCount = 0;
+    let dbFamilies = [];
+    if (dbReady) {
+      dbCount = await Species.countDocuments({ order: 'Scleractinia' }).catch(() => 0);
+      if (dbCount > 0) {
+        dbFamilies = await Species.distinct('family', { order: 'Scleractinia' }).catch(() => []);
+      }
     }
 
-    const enrichedAll = await Promise.all(candidates.map(enrichSpeciesSummary));
-    const filtered = enrichedAll.filter((s) => {
-      if (familyFilter && String(s.family || '').toLowerCase() !== familyFilter) return false;
-      if (genusFilter && String(s.genus || '').toLowerCase() !== genusFilter) return false;
-      return true;
-    });
+    const families = dbFamilies.length
+      ? dbFamilies.filter((f) => f && f !== 'Unknown').sort()
+      : await getWormsFamilies();
 
-    const total = filtered.length;
-    const start = (page - 1) * limit;
-    const items = filtered.slice(start, start + limit);
+    let totalCatalogCount = dbCount;
+    if (totalCatalogCount === 0) {
+      const gbifCountRes = await fetchJson(
+        `${GBIF_BASE}/species/search?highertaxonKey=${GBIF_SCLERACTINIA_KEY}&rank=SPECIES&status=ACCEPTED&limit=1`
+      ).catch(() => null);
+      totalCatalogCount = Number(gbifCountRes?.count) || 0;
+    }
 
-    res.set('Cache-Control', 'public, max-age=1800, stale-while-revalidate=3600');
+    // If no filter is active, return metadata only (search-first landing)
+    if (!familyFilter && !genusFilter) {
+      res.set('Cache-Control', 'public, max-age=1800, stale-while-revalidate=3600');
+      return res.json({
+        success: true,
+        totalCatalogCount,
+        families,
+        results: [],
+      });
+    }
+
+    // Query MongoDB if synced; otherwise query GBIF Scleractinia
+    if (dbCount > 0) {
+      const query = { order: 'Scleractinia' };
+      if (familyFilter) query.family = new RegExp(`^${familyFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+      if (genusFilter) query.genus = new RegExp(`^${genusFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+
+      const [total, docs] = await Promise.all([
+        Species.countDocuments(query),
+        Species.find(query)
+          .select('scientificName commonName family genus aphiaId gbifKey')
+          .sort({ scientificName: 1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
+      ]);
+
+      return res.json({
+        success: true,
+        source: 'mongodb',
+        totalCatalogCount,
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        families,
+        results: docs,
+      });
+    }
+
+    // Live GBIF fallback when MongoDB species sync has not been run yet
+    const qParts = [familyFilter, genusFilter].filter(Boolean).join(' ');
+    const offset = (page - 1) * limit;
+    const gbifRes = await fetchJson(
+      `${GBIF_BASE}/species/search?highertaxonKey=${GBIF_SCLERACTINIA_KEY}&rank=SPECIES&status=ACCEPTED&q=${encodeURIComponent(qParts)}&limit=${limit}&offset=${offset}`
+    ).catch(() => ({ count: 0, results: [] }));
+
+    const results = (gbifRes?.results || [])
+      .filter((r) => {
+        if (familyFilter && String(r.family || '').toLowerCase() !== familyFilter.toLowerCase()) return false;
+        if (genusFilter && !String(r.genus || '').toLowerCase().startsWith(genusFilter.toLowerCase())) return false;
+        return true;
+      })
+      .map((r) => ({
+        scientificName: r.canonicalName || r.scientificName,
+        commonName: r.vernacularNames?.find((v) => v.language === 'eng')?.vernacularName || '',
+        family: r.family || 'Unknown',
+        genus: r.genus || '',
+        gbifKey: r.key || r.nubKey || null,
+        aphiaId: null,
+      }));
+
     return res.json({
       success: true,
+      source: 'gbif-live',
+      totalCatalogCount,
       page,
       limit,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
+      total: Number(gbifRes?.count) || results.length,
+      totalPages: Math.max(1, Math.ceil((Number(gbifRes?.count) || results.length) / limit)),
       families,
-      results: items,
+      results,
     });
   } catch (err) {
     console.error('[SpeciesCatalog] listCatalog error:', err.message);
@@ -181,73 +189,123 @@ const listCatalog = async (req, res) => {
 };
 
 /**
- * GET /api/species/catalog/search?q=staghorn&limit=10
- * Searches both scientific names and common/vernacular names via WoRMS + GBIF.
+ * GET /api/species/catalog/search?q=staghorn&family=...&genus=...&page=1&limit=20
+ * Searches scientific AND common names across synced MongoDB Scleractinia (or GBIF + WoRMS live).
  */
 const searchCatalog = async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
-    const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 10));
-    if (q.length < 2) {
-      return res.json({ success: true, results: [] });
+    const familyFilter = String(req.query.family || '').trim();
+    const genusFilter = String(req.query.genus || '').trim();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+
+    if (q.length < 2 && !familyFilter && !genusFilter) {
+      return res.json({ success: true, total: 0, page: 1, totalPages: 1, results: [] });
     }
 
-    const [wormsSci, wormsVern, gbifRes] = await Promise.all([
-      fetchJson(`${WORMS_BASE}/AphiaRecordsByName/${encodeURIComponent(q)}?like=true&marine_only=true`).catch(() => []),
+    const dbReady = mongoose.connection.readyState === 1;
+    const dbCount = dbReady ? await Species.countDocuments({ order: 'Scleractinia' }).catch(() => 0) : 0;
+
+    if (dbCount > 0) {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const filter = { order: 'Scleractinia' };
+      if (q.length >= 2) {
+        const re = new RegExp(escaped, 'i');
+        filter.$or = [{ scientificName: re }, { commonName: re }, { commonNames: re }];
+      }
+      if (familyFilter) {
+        filter.family = new RegExp(`^${familyFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+      }
+      if (genusFilter) {
+        filter.genus = new RegExp(`^${genusFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+      }
+
+      const [total, docs] = await Promise.all([
+        Species.countDocuments(filter),
+        Species.find(filter)
+          .select('scientificName commonName family genus aphiaId gbifKey')
+          .sort({ scientificName: 1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
+      ]);
+
+      return res.json({
+        success: true,
+        source: 'mongodb',
+        total,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        results: docs,
+      });
+    }
+
+    // Live GBIF suggest/search + WoRMS vernacular fallback when MongoDB isn't synced yet
+    const [gbifSuggest, gbifSearch, wormsVern] = await Promise.all([
+      fetchJson(`${GBIF_BASE}/species/suggest?q=${encodeURIComponent(q)}&limit=15`).catch(() => []),
+      fetchJson(
+        `${GBIF_BASE}/species/search?highertaxonKey=${GBIF_SCLERACTINIA_KEY}&rank=SPECIES&status=ACCEPTED&q=${encodeURIComponent(q)}&limit=${limit}&offset=${(page - 1) * limit}`
+      ).catch(() => ({ results: [], count: 0 })),
       fetchJson(`${WORMS_BASE}/AphiaRecordsByVernacular/${encodeURIComponent(q)}?like=true`).catch(() => []),
-      fetchJson(`${GBIF_BASE}/species/search?q=${encodeURIComponent(q)}&limit=${limit}`).catch(() => ({ results: [] })),
     ]);
 
     const seen = new Map();
-    const addWorms = (arr) => {
-      if (!Array.isArray(arr)) return;
-      for (const r of arr) {
-        if (!r?.scientificname) continue;
-        // Prefer Anthozoa / Scleractinia corals when available
-        if (r.class && r.class !== 'Anthozoa' && r.order !== 'Scleractinia') continue;
-        if (!seen.has(r.scientificname)) {
-          seen.set(r.scientificname, {
-            aphiaId: r.AphiaID,
-            scientificName: r.scientificname,
-            commonName: null,
-            rank: r.rank,
-            family: r.family,
-            genus: r.genus,
-            order: r.order,
-            wormsUrl: r.url,
-          });
-        }
-      }
+    const addItem = (item) => {
+      if (!item?.scientificName) return;
+      if (familyFilter && String(item.family || '').toLowerCase() !== familyFilter.toLowerCase()) return;
+      if (genusFilter && !String(item.genus || '').toLowerCase().startsWith(genusFilter.toLowerCase())) return;
+      const key = item.scientificName.toLowerCase();
+      if (!seen.has(key)) seen.set(key, item);
+      else if (item.commonName && !seen.get(key).commonName) seen.get(key).commonName = item.commonName;
     };
 
-    addWorms(wormsSci);
-    addWorms(wormsVern);
-
-    if (Array.isArray(gbifRes?.results)) {
-      for (const g of gbifRes.results) {
-        if (!g?.canonicalName) continue;
-        if (g.order && g.order !== 'Scleractinia' && g.class !== 'Anthozoa') continue;
-        const vernacular = g.vernacularNames?.find((v) => v.language === 'eng')?.vernacularName || null;
-        if (!seen.has(g.canonicalName)) {
-          seen.set(g.canonicalName, {
-            aphiaId: null,
-            gbifKey: g.key,
-            scientificName: g.canonicalName,
-            commonName: vernacular,
-            rank: g.rank,
-            family: g.family,
-            genus: g.genus,
-            order: g.order,
-          });
-        } else if (vernacular && !seen.get(g.canonicalName).commonName) {
-          seen.get(g.canonicalName).commonName = vernacular;
-        }
-      }
+    for (const s of Array.isArray(gbifSuggest) ? gbifSuggest : []) {
+      if (s.orderKey !== GBIF_SCLERACTINIA_KEY && s.order !== 'Scleractinia') continue;
+      if (s.rank !== 'SPECIES') continue;
+      addItem({
+        scientificName: s.canonicalName || s.scientificName,
+        commonName: '',
+        family: s.family || '',
+        genus: s.genus || '',
+        gbifKey: s.key || s.nubKey || null,
+        aphiaId: null,
+      });
     }
 
-    const results = Array.from(seen.values()).slice(0, limit);
-    res.set('Cache-Control', 'public, max-age=900');
-    return res.json({ success: true, count: results.length, results });
+    for (const r of gbifSearch?.results || []) {
+      const eng = r.vernacularNames?.find((v) => v.language === 'eng')?.vernacularName || '';
+      addItem({
+        scientificName: r.canonicalName || r.scientificName,
+        commonName: eng,
+        family: r.family || '',
+        genus: r.genus || '',
+        gbifKey: r.key || r.nubKey || null,
+        aphiaId: null,
+      });
+    }
+
+    for (const w of Array.isArray(wormsVern) ? wormsVern : []) {
+      if (w.order !== 'Scleractinia' || w.rank !== 'Species') continue;
+      addItem({
+        scientificName: w.scientificname,
+        commonName: q,
+        family: w.family || '',
+        genus: w.genus || '',
+        aphiaId: w.AphiaID || null,
+        gbifKey: null,
+      });
+    }
+
+    const list = Array.from(seen.values());
+    return res.json({
+      success: true,
+      source: 'gbif-worms-live',
+      total: Number(gbifSearch?.count) || list.length,
+      page,
+      totalPages: Math.max(1, Math.ceil((Number(gbifSearch?.count) || list.length) / limit)),
+      results: list.slice(0, limit),
+    });
   } catch (err) {
     console.error('[SpeciesCatalog] searchCatalog error:', err.message);
     return res.status(502).json({ success: false, message: 'Species search failed' });
@@ -256,20 +314,28 @@ const searchCatalog = async (req, res) => {
 
 /**
  * GET /api/species/catalog/:aphiaId?name=...
- * Returns full taxonomy, GBIF images/vernaculars, and OBIS distribution occurrences.
+ * Returns WoRMS taxonomy, OBIS occurrences, and licensed photos + real description.
  */
 const getSpeciesDetail = async (req, res) => {
   try {
-    const aphiaId = Number(req.params.aphiaId);
+    const aphiaIdParam = Number(req.params.aphiaId);
     const nameHint = String(req.query.name || '').trim();
 
     let worms = null;
     let taxonomy = null;
-    if (Number.isFinite(aphiaId) && aphiaId > 0) {
+    if (Number.isFinite(aphiaIdParam) && aphiaIdParam > 0) {
       [worms, taxonomy] = await Promise.all([
-        fetchJson(`${WORMS_BASE}/AphiaRecordByAphiaID/${aphiaId}`).catch(() => null),
-        fetchJson(`${WORMS_BASE}/AphiaClassificationByAphiaID/${aphiaId}`).catch(() => null),
+        fetchJson(`${WORMS_BASE}/AphiaRecordByAphiaID/${aphiaIdParam}`).catch(() => null),
+        fetchJson(`${WORMS_BASE}/AphiaClassificationByAphiaID/${aphiaIdParam}`).catch(() => null),
       ]);
+    } else if (nameHint) {
+      const arr = await fetchJson(
+        `${WORMS_BASE}/AphiaRecordsByName/${encodeURIComponent(nameHint)}?like=false&marine_only=true`
+      ).catch(() => null);
+      worms = Array.isArray(arr) ? arr.find((r) => r.status === 'accepted') || arr[0] : null;
+      if (worms?.AphiaID) {
+        taxonomy = await fetchJson(`${WORMS_BASE}/AphiaClassificationByAphiaID/${worms.AphiaID}`).catch(() => null);
+      }
     }
 
     const scientificName = worms?.scientificname || nameHint;
@@ -279,17 +345,22 @@ const getSpeciesDetail = async (req, res) => {
 
     const [obis, gbifSearch] = await Promise.all([
       fetchJson(`${OBIS_BASE}/occurrence?scientificname=${encodeURIComponent(scientificName)}&size=120`).catch(() => null),
-      fetchJson(`${GBIF_BASE}/species/search?q=${encodeURIComponent(scientificName)}&limit=2`).catch(() => null),
+      fetchJson(
+        `${GBIF_BASE}/species/search?highertaxonKey=${GBIF_SCLERACTINIA_KEY}&q=${encodeURIComponent(scientificName)}&limit=2`
+      ).catch(() => null),
     ]);
 
-    const gbif = gbifSearch?.results?.[0] || null;
-    let images = [];
-    if (gbif?.key) {
-      const media = await fetchJson(`${GBIF_BASE}/species/${gbif.key}/media?limit=6`).catch(() => null);
-      images = (media?.results || [])
-        .filter((m) => m.type === 'StillImage' && m.identifier)
-        .map((m) => ({ url: m.identifier, rightsHolder: m.rightsHolder || null, license: m.license || null }));
-    }
+    const gbif =
+      gbifSearch?.results?.find((r) => r.canonicalName?.toLowerCase() === scientificName.toLowerCase()) ||
+      gbifSearch?.results?.[0] ||
+      null;
+
+    // Fetch licensed photos & real description (cached 30 days in MongoDB species_media)
+    const media = await getSpeciesMedia({
+      scientificName,
+      aphiaId: worms?.AphiaID || null,
+      gbifKey: gbif?.key || null,
+    });
 
     const occurrences = (obis?.results || [])
       .filter((o) => Number.isFinite(o.decimalLatitude) && Number.isFinite(o.decimalLongitude))
@@ -300,7 +371,6 @@ const getSpeciesDetail = async (req, res) => {
         year: o.date_year || o.year || null,
       }));
 
-    // Flatten WoRMS linked-list taxonomy tree
     const taxonomyChain = [];
     let cursor = taxonomy;
     while (cursor) {
@@ -308,24 +378,32 @@ const getSpeciesDetail = async (req, res) => {
       cursor = cursor.child;
     }
 
+    const effectiveAphiaId = worms?.AphiaID || (aphiaIdParam > 0 ? aphiaIdParam : null);
+
     res.set('Cache-Control', 'public, max-age=1800');
     return res.json({
       success: true,
       data: {
-        aphiaId: worms?.AphiaID || aphiaId || null,
+        aphiaId: effectiveAphiaId,
         gbifKey: gbif?.key || null,
         scientificName,
         authority: worms?.authority || gbif?.authorship || null,
-        commonNames: (gbif?.vernacularNames || []).slice(0, 6).map((v) => v.vernacularName),
+        commonNames: (gbif?.vernacularNames || [])
+          .filter((v) => v.language === 'eng' || !v.language)
+          .slice(0, 6)
+          .map((v) => v.vernacularName),
         conservationStatus: gbif?.threatStatuses?.[0] || null,
-        description: gbif?.descriptions?.[0]?.description || null,
+        description: media?.description || null,
+        descriptionSource: media?.descriptionSource || null,
         taxonomy: taxonomyChain,
-        images,
+        images: media?.photos || [],
         occurrencesTotal: obis?.total || occurrences.length,
         occurrences,
         sources: {
-          worms: worms?.url || (aphiaId ? `https://www.marinespecies.org/aphia.php?p=taxdetails&id=${aphiaId}` : null),
-          obis: `https://obis.org/taxon/${worms?.AphiaID || aphiaId || ''}`,
+          worms:
+            worms?.url ||
+            (effectiveAphiaId ? `https://www.marinespecies.org/aphia.php?p=taxdetails&id=${effectiveAphiaId}` : null),
+          obis: effectiveAphiaId ? `https://obis.org/taxon/${effectiveAphiaId}` : null,
           gbif: gbif?.key ? `https://www.gbif.org/species/${gbif.key}` : null,
         },
       },
