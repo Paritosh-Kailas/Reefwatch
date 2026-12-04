@@ -73,7 +73,7 @@ const DEMO_HOTSPOTS = [
   { id: 'demo-16', name: 'Tuamotu, French Polynesia', lat: -17.5, lng: -145.0, score: 28, count: 3 },
 ];
 
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 90_000; // 90 seconds; paused when tab is hidden
 
 // ============================================================
 // POLLUTION SCORE COLOR
@@ -141,14 +141,20 @@ export default function MarineMapView({
 
   const [loading, setLoading] = useState(false);
   const [usingFallback, setUsingFallback] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [sourceNote, setSourceNote] = useState('');
+  const [fetchError, setFetchError] = useState('');
 
-  // Fetch pollution data
-
-  const load = useCallback(async () => {
+  // Fetch pollution data (forceRefresh=true bypasses server cache)
+  const load = useCallback(async (forceRefresh = false) => {
     setLoading(true);
+    setFetchError('');
 
     try {
-      const response = await getPollutionMap({ reefBelt });
+      const response = await getPollutionMap({
+        reefBelt,
+        ...(forceRefresh ? { refresh: 'true' } : {}),
+      });
       const data = response?.data ?? response;
 
       let apiHotspots;
@@ -173,7 +179,11 @@ export default function MarineMapView({
         setTotal(
           Number(data?.totalReadings) || calculatedTotal
         );
-
+        setLastUpdated(data?.fetchedAt ? new Date(data.fetchedAt) : new Date());
+        setSourceNote(
+          data?.sourceNote ||
+            'Archived field observations fetched from NOAA NCEI Marine Microplastics (not live sensors).'
+        );
         setUsingFallback(false);
       } else {
         setHotspots(FALLBACK_HOTSPOTS);
@@ -185,9 +195,7 @@ export default function MarineMapView({
         'Backend unavailable. Loading demo data.',
         error
       );
-
-      // Use fallback data when API is unavailable.
-
+      setFetchError('Live API unreachable — showing local demo fallback.');
       setHotspots(DEMO_HOTSPOTS);
       setTotal(
         DEMO_HOTSPOTS.reduce(
@@ -195,21 +203,33 @@ export default function MarineMapView({
           0
         )
       );
-
       setUsingFallback(true);
     } finally {
       setLoading(false);
     }
   }, [reefBelt]);
 
-  // Initial load and automatic refresh
-
+  // Initial load and visibility-aware automatic refresh
   useEffect(() => {
-    load();
+    load(false);
 
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        load(false);
+      }
+    }, REFRESH_MS);
 
-    return () => clearInterval(timer);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        load(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [load]);
 
   // Filter hotspots
@@ -397,9 +417,19 @@ export default function MarineMapView({
             Select one for details.
           </p>
 
-          {usingFallback && (
-            <p className="mt-2 rounded-lg bg-teal-900/40 px-2 py-1 text-[11px] text-teal-300">
-              📡 Showing demo data — connect backend for live readings
+          {usingFallback ? (
+            <p className="mt-2 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] text-amber-200">
+              {fetchError || 'Showing illustrative demo data — backend unavailable.'}
+            </p>
+          ) : (
+            <p className="mt-2 rounded-lg bg-teal-900/40 px-2.5 py-1.5 text-[11px] text-teal-200/90">
+              {sourceNote || 'Archived NOAA NCEI field observations (fetched live, not real-time sensors).'}
+            </p>
+          )}
+
+          {lastUpdated && !usingFallback && (
+            <p className="mt-1.5 text-[10px] text-teal-100/50">
+              Last updated: {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </p>
           )}
 
@@ -520,8 +550,10 @@ export default function MarineMapView({
           </span>
 
           <button
-            onClick={load}
+            type="button"
+            onClick={() => load(true)}
             disabled={loading}
+            aria-label="Force refresh microplastics data"
             className="rounded-full border border-teal-200/20 px-3 py-1 text-xs hover:border-teal-300 disabled:opacity-40"
           >
             {loading ? 'Refreshing...' : 'Refresh'}
