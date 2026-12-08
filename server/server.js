@@ -11,6 +11,7 @@ const densityRoutes = require('./routes/densityroutes');
 const pollutionRoutes = require('./routes/pollutionroutes');
 const coralRoutes = require('./routes/coralroutes');
 const speciesRoutes = require('./routes/speciesroutes');
+const detectionRoutes = require('./routes/detectionroutes');
 const reportRoutes = require('./routes/reportroutes');
 
 // Error handler
@@ -59,6 +60,7 @@ app.use('/api/density', densityRoutes);
 app.use('/api/pollution', pollutionRoutes);
 app.use('/api/coral', coralRoutes);
 app.use('/api/species', speciesRoutes);
+app.use('/api/detections', detectionRoutes);
 app.use('/api/reports', reportRoutes);
 
 // Health check

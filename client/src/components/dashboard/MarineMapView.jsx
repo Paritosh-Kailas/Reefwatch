@@ -9,9 +9,9 @@ import {
   Tooltip,
   useMap,
 } from 'react-leaflet';
-import MarkerClusterGroup from 'react-leaflet-cluster';
 import 'leaflet/dist/leaflet.css';
 import { getPollutionMap } from '../../api/pollutionApi';
+import { getDetectionMap } from '../../api/detectionApi';
 
 // ============================================================
 // FALLBACK DATA
@@ -134,6 +134,7 @@ export default function MarineMapView({
 
   const [hotspots, setHotspots] = useState(FALLBACK_HOTSPOTS);
   const [total, setTotal] = useState(FALLBACK_TOTAL);
+  const [detectionScans, setDetectionScans] = useState([]);
 
   const [reefBelt, setReefBelt] = useState(true);
   const [minScore, setMinScore] = useState(0);
@@ -148,8 +149,17 @@ export default function MarineMapView({
     setLoading(true);
 
     try {
-      const response = await getPollutionMap({ reefBelt });
-      const data = response?.data ?? response;
+      const detectionResponse = await getDetectionMap();
+      const detectionData = detectionResponse?.data?.data ?? [];
+      setDetectionScans(Array.isArray(detectionData) ? detectionData : []);
+    } catch (detectionError) {
+      console.warn('AI scan map data unavailable.', detectionError);
+      setDetectionScans([]);
+    }
+
+    try {
+      const pollutionResponse = await getPollutionMap({ reefBelt });
+      const data = pollutionResponse?.data ?? pollutionResponse;
 
       let apiHotspots;
 
@@ -274,7 +284,6 @@ export default function MarineMapView({
 
         {/* HOTSPOT MARKERS */}
 
-        <MarkerClusterGroup chunkedLoading>
           {shown.map((hotspot) => {
             const color = scoreColor(hotspot.score);
             const radius =
@@ -378,7 +387,43 @@ export default function MarineMapView({
               </Fragment>
             );
           })}
-        </MarkerClusterGroup>
+        {detectionScans
+          .filter((scan) => !reefBelt || (scan.lat >= -32 && scan.lat <= 32))
+          .map((scan) => {
+            const topDetection = scan.detections?.[0];
+            const confidence = Number(topDetection?.confidence);
+            return (
+              <CircleMarker
+                key={scan._id}
+                center={[scan.lat, scan.lng]}
+                radius={7 + (Number.isFinite(confidence) ? confidence * 5 : 0)}
+                pathOptions={{
+                  color: '#67e8f9',
+                  weight: 2,
+                  fillColor: '#22d3ee',
+                  fillOpacity: 0.9,
+                }}
+              >
+                <Popup closeButton={false} minWidth={220}>
+                  <div>
+                    <h3 className="text-sm font-bold text-sky-700">AI species scan</h3>
+                    {topDetection && (
+                      <p className="mt-1 text-sm">
+                        <b>{topDetection.label}</b>
+                        {Number.isFinite(confidence) && ` · ${Math.round(confidence * 100)}%`}
+                      </p>
+                    )}
+                    {scan.imageUrl && (
+                      <img src={scan.imageUrl} alt="Saved reef scan" className="mt-2 max-h-32 w-full rounded object-cover" />
+                    )}
+                    {scan.metadata?.depthMeters !== undefined && (
+                      <p className="mt-1 text-xs text-slate-500">Depth: {scan.metadata.depthMeters} m</p>
+                    )}
+                  </div>
+                </Popup>
+              </CircleMarker>
+            );
+          })}
       </MapContainer>
 
       {/* SIDEBAR */}
@@ -406,6 +451,11 @@ export default function MarineMapView({
           {loading && (
             <p className="mt-1 text-[11px] text-teal-100/40">
               Refreshing...
+            </p>
+          )}
+          {detectionScans.length > 0 && (
+            <p className="mt-2 rounded-lg bg-cyan-950/50 px-2 py-1 text-[11px] text-cyan-300">
+              ◉ {detectionScans.length} AI species scan{detectionScans.length === 1 ? '' : 's'} on map
             </p>
           )}
         </div>

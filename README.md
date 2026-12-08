@@ -16,12 +16,10 @@ Reefwatch is a React + Express application for exploring marine microplastics ob
 ### Global pollution map data flow
 
 1. `server/server.js` creates the Express API and mounts the pollution router at `/api/pollution`.
-2. `server/routes/pollutionroutes.js` maps map/statistics/reload requests to the pollution controller.
-3. `server/controllers/pollutioncontroller.js` parses `server/uploads/microplastics.csv`, validates geographic coordinates, and aggregates observations into map locations.
-4. Aggregation keeps country/site, rounded coordinates, marine setting, sampling method and measurement unit in the grouping key. It does not average unlike units together.
-5. The API returns marker metadata such as source-record count, numeric measurement count, mean measurement where available, concentration class, date range, method, setting and source references.
-6. `client/src/api/pollutionApi.js` calls the API and `client/src/components/dashboard/MarineMapView.jsx` renders the Leaflet map, markers, filters and source details.
-7. If the API is unavailable, the map shows clearly labelled illustrative demo markers. Demo values must not be described as measured pollution observations.
+2. `server/routes/pollutionroutes.js` exposes the CSV-backed `/map` endpoint.
+3. `server/controllers/pollutioncontroller.js` parses `server/uploads/microplastics.csv` and formats the source records for the map, with a small fallback if the CSV cannot be loaded.
+4. `client/src/api/pollutionApi.js` calls the API and `client/src/components/dashboard/MarineMapView.jsx` renders the Leaflet map, markers, filters and source details.
+5. If the API is unavailable, the map shows clearly labelled illustrative demo markers. Demo values must not be described as measured pollution observations.
 
 **Map score warning:** concentration classes are mapped to a 0–100 visual score for marker styling/filtering. This is not a validated pollution-risk score and must not be used for scientific ranking. Read the original measurement, unit, sampling context and source citation.
 
@@ -269,10 +267,10 @@ The tables below list the tracked project files and briefly describe the purpose
 |---|---|---|
 | GET | `/api/health` | Backend health and MongoDB configuration status. |
 | GET | `/api/pollution/map` | Geolocated observations aggregated from the CSV. |
-| GET | `/api/pollution/stats` | Pollution record/site/measurement summaries. |
-| POST | `/api/pollution/import` | Clears the in-memory CSV cache so it is re-read; it does not upload a new CSV file. |
 | GET | `/api/density/map` | Illustrative reef-density records. |
 | GET | `/api/density/stats` | Summary of illustrative reef-density records. |
+| POST | `/api/detections` | Authenticated multipart image scan; classifies with the configured Hugging Face model and saves the result. Send the image in `image`; optionally send `latitude`, `longitude`, `depthMeters` and `waterTempCelsius`. |
+| GET | `/api/detections/map` | Geolocated saved scans for a map client. Scans without coordinates are not included. |
 | / | `/api/auth/*` | Authentication routes. |
 | / | `/api/users/*` | User routes; database-backed. |
 | / | `/api/coral/*` | Coral routes; database-backed. |
@@ -289,9 +287,13 @@ Use a current Node.js LTS release and npm. Start the backend and frontend in sep
 cd server
 npm install
 cp .env.example .env
-# MONGO_URI can remain unset when testing only the CSV map.
+# Configure MONGO_URI, HF_API_TOKEN and Cloudinary credentials. Coral scans use the
+# public Coral Identifier Space by default; HF_ENDPOINT_URL can override it with a
+# dedicated endpoint. The Space may be subject to availability and inference quotas.
 npm run dev
 ```
+
+Run backend tests with `npm test` from `server/`. The inference/persistence tests use mocked Hugging Face and storage responses; a live scan sends the image to Hugging Face and requires valid Hugging Face, MongoDB and Cloudinary configuration.
 
 **Frontend**
 
