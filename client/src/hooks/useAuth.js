@@ -3,8 +3,13 @@ import { AuthContext } from '../context/AuthContext';
 
 /**
  * useAuth()
- * Convenience hook — returns { user, loading, login, register, logout }
- * Must be used inside <AuthProvider>.
+ * Convenience hook — call this in any component instead of
+ * importing AuthContext directly.
+ *
+ * Returns: { user, loading, login, register, logout }
+ *
+ * Example:
+ *   const { user, logout } = useAuth();
  */
 export function useAuth() {
   const ctx = useContext(AuthContext);

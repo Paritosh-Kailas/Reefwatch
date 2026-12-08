@@ -1,27 +1,76 @@
 # Reefwatch
 
-Reefwatch is a React + Express application for exploring marine microplastics observations and prototype reef-density summaries. The main data feature is a Leaflet global map backed by the NOAA National Centers for Environmental Information (NCEI) marine microplastics CSV stored in this repository.
+Reefwatch is a React + Express application for exploring marine microplastics observations, global coral reef habitats, community-uploaded geotagged coral photos, and a searchable coral species catalog.
 
-> **Data integrity:** The microplastics CSV is an archived dataset snapshot, not a live sensor feed. Different marine settings, collection methods and measurement units are not directly comparable. The density report currently uses illustrative backend examples, not verified reef-survey measurements.
+> **Data integrity:** The NOAA NCEI microplastics feed consists of archived field observations fetched live from NOAA's ArcGIS service (Accession 0306475), not real-time sensors. Different marine settings, collection methods and measurement units are not directly comparable. The density report currently uses illustrative backend examples, not verified reef-survey measurements.
 
 ## 1. Features and routes
 
 | Browser route | Feature | Data status |
 |---|---|---|
 | `/` | Reefwatch home page with feature cards | Navigation/overview |
-| `/dashboard` | Global microplastics map; inspect observation markers, filters and source details | Archived NOAA CSV observations when API is connected; labelled demo fallback if unavailable |
-| `/reports/density` | Reef density summary, searchable/filterable table and CSV export | Illustrative sample data from the current density controller |
-| `/login`, `/register` | Authentication page shells | Backend endpoints exist; frontend forms are not fully wired |
+| `/dashboard` | Multi-layer global map: NOAA NCEI microplastics hotspots, toggleable UNEP-WCMC coral reef polygons (with ≤50 km high-pollution highlight), community coral photos, and species OBIS overlay | Live-fetched archived NOAA observations + UNEP-WCMC ArcGIS + Supabase community photos |
+| `/species` | Searchable coral species catalog (Scleractinia) with family/genus filters and pagination | Live-proxied from WoRMS, OBIS and GBIF |
+| `/species/:aphiaId` | Species taxonomy, GBIF photos, OBIS occurrence map, and "View on global map" link | Live-proxied from WoRMS, OBIS and GBIF |
+| `/report-coral` | Protected geotagged coral photo upload (EXIF GPS extraction + stripping, browser geolocation, draggable mini-map) | Stored in MongoDB (`CommunityCoral`) or Cloudinary |
+| `/reports/density` | Reef density summary, searchable/filterable/sortable/paginated table, CSV export, and admin CSV upload | Verified NOAA NCRMP benthic cover surveys (`NCCOS_Benthic_Surveys_BioticQuadMeans_Caribbean_Gulf_of_Mexico`) in MongoDB `reef_surveys` |
+| `/reports/research` | Protected regional research report generator with charts, PDF export (`pdfkit`), and saved reports | Computed live from NOAA NCEI, `reef_surveys`, `CommunityCoral`, OBIS, and NOAA Coral Reef Watch |
+| `/login`, `/register`, `/forgot-password`, `/reset-password` | Authentication pages wired to Express JWT auth + HTTPS password reset | MongoDB-backed user accounts + `password_reset_tokens` |
+
+### Email Setup (for Forgot / Reset Password on Render)
+
+> **Important:** Render free web services block outbound SMTP ports (`25`, `465`, `587`). Reefwatch sends transactional email over **HTTPS (port 443)** via **Brevo** or **Resend** (`server/lib/mailer.js`).
+
+1. **Create a provider account**: Sign up for a free account at [brevo.com](https://www.brevo.com) (`EMAIL_PROVIDER=brevo`) or [resend.com](https://resend.com) (`EMAIL_PROVIDER=resend`).
+2. **Verify your sender email or domain**:
+   - In Brevo: **Senders, Domains & Dedicated IPs → Senders** → add & verify your sender email (or authenticate your domain with SPF/DKIM).
+   - In Resend: **Domains** → add & verify DNS records (or use their sandbox sender for testing).
+   - ⚠️ **Deliverability warning**: Using an unverified sender address or free webmail domain without SPF/DKIM causes reset emails to land in **spam/junk** or be rejected by the provider.
+3. **Create an API key**: Generate an API key in your provider dashboard.
+4. **Set Environment Variables on Render (`server`)**:
+   - `EMAIL_PROVIDER` = `brevo` *(or `resend`)*
+   - `EMAIL_API_KEY` = your API key
+   - `EMAIL_FROM` = your verified sender email
+   - `EMAIL_FROM_NAME` = `Reefwatch`
+   - `FRONTEND_URL` = `https://reefwatch-self.vercel.app` *(always use the production Vercel domain, since preview URLs change)*
+5. In local development (`NODE_ENV !== 'production'`) with no `EMAIL_API_KEY` set, the reset link is printed directly to the server console.
+
+### Reef Density Ingestion (`NCCOS_Benthic_Surveys_BioticQuadMeans_Caribbean_Gulf_of_Mexico`)
+
+Run `node scripts/ingest-reef-surveys.js` from `server/` to upsert verified NOAA NCEI NCRMP benthic cover surveys into MongoDB `reef_surveys`:
+- `HARD CORALS` + `HYDROCORALS` → `coralCoverPct`
+- `ALGAE` → `algaePct`
+- `GORGONIANS` + `SPONGES` + `SEAGRASSES` + `OTHER INVERTEBRATES` → `otherPct`
+- `sandRubblePct` → `null` (not measured in this biotic-only dataset; displayed as `-`)
+- `densityClass` thresholds (configurable via `DENSITY_DENSE_MIN_PCT=30`, `DENSITY_MODERATE_MIN_PCT=10`): `Dense` (≥30%), `Moderate` (10–29.9%), `Sparse` (<10%).
+
+### MongoDB Setup (for Auth & `/report-coral` Community Uploads)
+
+1. Create a free cluster at [mongodb.com/atlas](https://www.mongodb.com/atlas) (or use local MongoDB).
+2. In Atlas **Network Access**, allow `0.0.0.0/0` so Render can connect.
+3. Add these environment variables to `server/.env` and **Render**:
+   - `MONGO_URI` — your MongoDB Atlas connection string
+   - `JWT_SECRET` — a long random string for signing login tokens
+   - `CLIENT_URL` — `https://reefwatch-self.vercel.app`
+   - `AUTO_APPROVE_CORAL_UPLOADS=true` (optional: set `true` so uploaded coral photos appear on the map immediately; `false` holds them as `pending` until admin approval)
+   - *(Optional)* `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` — if omitted, EXIF-stripped images are stored directly in MongoDB and served from `/api/community-corals/:id/image`.
+
+### Data Sources & Attributions
+
+- **NOAA NCEI Marine Microplastics** — Global Marine Microplastics Harmonized Database (Accession [0306475](https://www.ncei.noaa.gov/archive/accession/NCEI-Marine-Microplastics), [portal](https://www.ncei.noaa.gov/products/microplastics))
+- **UNEP-WCMC, WorldFish Centre, WRI, TNC** — Global Distribution of Coral Reefs ([data.unep-wcmc.org/datasets/1](https://data.unep-wcmc.org/datasets/1))
+- **WoRMS** — World Register of Marine Species ([marinespecies.org](https://www.marinespecies.org/rest/))
+- **OBIS** — Ocean Biodiversity Information System ([api.obis.org/v3](https://api.obis.org/v3/))
+- **GBIF** — Global Biodiversity Information Facility ([api.gbif.org/v1](https://api.gbif.org/v1/))
+- **Basemap** — Esri World Ocean Base, Garmin, GEBCO, NOAA NGDC & OpenStreetMap contributors
 
 ### Global pollution map data flow
 
 1. `server/server.js` creates the Express API and mounts the pollution router at `/api/pollution`.
-2. `server/routes/pollutionroutes.js` maps map/statistics/reload requests to the pollution controller.
-3. `server/controllers/pollutioncontroller.js` parses `server/uploads/microplastics.csv`, validates geographic coordinates, and aggregates observations into map locations.
-4. Aggregation keeps country/site, rounded coordinates, marine setting, sampling method and measurement unit in the grouping key. It does not average unlike units together.
-5. The API returns marker metadata such as source-record count, numeric measurement count, mean measurement where available, concentration class, date range, method, setting and source references.
-6. `client/src/api/pollutionApi.js` calls the API and `client/src/components/dashboard/MarineMapView.jsx` renders the Leaflet map, markers, filters and source details.
-7. If the API is unavailable, the map shows clearly labelled illustrative demo markers. Demo values must not be described as measured pollution observations.
+2. `server/routes/pollutionroutes.js` exposes the CSV-backed `/map` endpoint.
+3. `server/controllers/pollutioncontroller.js` parses `server/uploads/microplastics.csv` and formats the source records for the map, with a small fallback if the CSV cannot be loaded.
+4. `client/src/api/pollutionApi.js` calls the API and `client/src/components/dashboard/MarineMapView.jsx` renders the Leaflet map, markers, filters and source details.
+5. If the API is unavailable, the map shows clearly labelled illustrative demo markers. Demo values must not be described as measured pollution observations.
 
 **Map score warning:** concentration classes are mapped to a 0–100 visual score for marker styling/filtering. This is not a validated pollution-risk score and must not be used for scientific ranking. Read the original measurement, unit, sampling context and source citation.
 
@@ -269,10 +318,10 @@ The tables below list the tracked project files and briefly describe the purpose
 |---|---|---|
 | GET | `/api/health` | Backend health and MongoDB configuration status. |
 | GET | `/api/pollution/map` | Geolocated observations aggregated from the CSV. |
-| GET | `/api/pollution/stats` | Pollution record/site/measurement summaries. |
-| POST | `/api/pollution/import` | Clears the in-memory CSV cache so it is re-read; it does not upload a new CSV file. |
 | GET | `/api/density/map` | Illustrative reef-density records. |
 | GET | `/api/density/stats` | Summary of illustrative reef-density records. |
+| POST | `/api/detections` | Authenticated multipart image scan; classifies with the configured Hugging Face model and saves the result. Send the image in `image`; optionally send `latitude`, `longitude`, `depthMeters` and `waterTempCelsius`. |
+| GET | `/api/detections/map` | Geolocated saved scans for a map client. Scans without coordinates are not included. |
 | / | `/api/auth/*` | Authentication routes. |
 | / | `/api/users/*` | User routes; database-backed. |
 | / | `/api/coral/*` | Coral routes; database-backed. |
@@ -289,9 +338,13 @@ Use a current Node.js LTS release and npm. Start the backend and frontend in sep
 cd server
 npm install
 cp .env.example .env
-# MONGO_URI can remain unset when testing only the CSV map.
+# Configure MONGO_URI, HF_API_TOKEN and Cloudinary credentials. Coral scans use the
+# public Coral Identifier Space by default; HF_ENDPOINT_URL can override it with a
+# dedicated endpoint. The Space may be subject to availability and inference quotas.
 npm run dev
 ```
+
+Run backend tests with `npm test` from `server/`. The inference/persistence tests use mocked Hugging Face and storage responses; a live scan sends the image to Hugging Face and requires valid Hugging Face, MongoDB and Cloudinary configuration.
 
 **Frontend**
 

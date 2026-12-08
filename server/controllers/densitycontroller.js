@@ -1,80 +1,282 @@
 /**
  * Density Controller
- * Handles coral coverage & density data for the global map
+ * Serves verified ReefSurvey records from MongoDB (ingested from NOAA NCEI NCRMP
+ * and/or uploaded by admins) with search, density filter, sorting, pagination, and CSV upload.
  */
+const mongoose = require('mongoose');
+const { Readable } = require('stream');
+const csvParser = require('csv-parser');
+const { z } = require('zod');
+const ReefSurvey = require('../models/ReefSurvey');
+const { classifyCoralDensity, getDensityThresholds } = require('../utils/densityClassification');
+const { ingestNcrmpSurveys } = require('../scripts/ingest-reef-surveys');
+const ApiError = require('../utils/apierror');
 
-// Mock reef density data - 25 major reef systems worldwide
-const MOCK_REEF_DENSITY_DATA = [
-  { id: 1, name: "Great Barrier Reef", location: "Australia", lat: -18.2871, lng: 147.6992, coralCoverage: 22, algaeCoverage: 45, sandOrRubble: 33, densityClass: "Sparse", heatIntensity: 0.3 },
-  { id: 2, name: "Coral Triangle - Raja Ampat", location: "Indonesia", lat: -0.5897, lng: 130.1095, coralCoverage: 75, algaeCoverage: 15, sandOrRubble: 10, densityClass: "Dense", heatIntensity: 0.95 },
-  { id: 3, name: "Florida Keys Reef", location: "USA", lat: 24.5551, lng: -81.7800, coralCoverage: 15, algaeCoverage: 55, sandOrRubble: 30, densityClass: "Sparse", heatIntensity: 0.2 },
-  { id: 4, name: "Mesoamerican Barrier Reef", location: "Belize", lat: 17.2510, lng: -87.5490, coralCoverage: 42, algaeCoverage: 30, sandOrRubble: 28, densityClass: "Moderate", heatIntensity: 0.55 },
-  { id: 5, name: "Red Sea Reef", location: "Egypt", lat: 27.2000, lng: 33.8333, coralCoverage: 60, algaeCoverage: 20, sandOrRubble: 20, densityClass: "Dense", heatIntensity: 0.8 },
-  { id: 6, name: "Tubbataha Reef", location: "Philippines", lat: 8.7667, lng: 119.9000, coralCoverage: 68, algaeCoverage: 18, sandOrRubble: 14, densityClass: "Dense", heatIntensity: 0.88 },
-  { id: 7, name: "Chagos Archipelago", location: "British Indian Ocean", lat: -6.3600, lng: 71.8700, coralCoverage: 70, algaeCoverage: 12, sandOrRubble: 18, densityClass: "Dense", heatIntensity: 0.9 },
-  { id: 8, name: "Maldives Reefs", location: "Maldives", lat: 3.2028, lng: 73.2207, coralCoverage: 50, algaeCoverage: 25, sandOrRubble: 25, densityClass: "Moderate", heatIntensity: 0.65 },
-  { id: 9, name: "Palau Barrier Reef", location: "Palau", lat: 7.3410, lng: 134.4790, coralCoverage: 72, algaeCoverage: 14, sandOrRubble: 14, densityClass: "Dense", heatIntensity: 0.92 },
-  { id: 10, name: "New Caledonia Reef", location: "France (Pacific)", lat: -21.3000, lng: 165.3000, coralCoverage: 55, algaeCoverage: 25, sandOrRubble: 20, densityClass: "Moderate", heatIntensity: 0.7 },
-  { id: 11, name: "Hawaii Reef Systems", location: "USA", lat: 21.3069, lng: -157.8583, coralCoverage: 30, algaeCoverage: 40, sandOrRubble: 30, densityClass: "Moderate", heatIntensity: 0.4 },
-  { id: 12, name: "Andaman Sea Reef", location: "Thailand", lat: 7.9519, lng: 98.3381, coralCoverage: 38, algaeCoverage: 35, sandOrRubble: 27, densityClass: "Moderate", heatIntensity: 0.5 },
-  { id: 13, name: "Gulf of Oman Reef", location: "Oman", lat: 22.5000, lng: 59.5000, coralCoverage: 28, algaeCoverage: 42, sandOrRubble: 30, densityClass: "Sparse", heatIntensity: 0.35 },
-  { id: 14, name: "Mayotte Lagoon", location: "France (Indian Ocean)", lat: -12.8275, lng: 45.1662, coralCoverage: 62, algaeCoverage: 20, sandOrRubble: 18, densityClass: "Dense", heatIntensity: 0.82 },
-  { id: 15, name: "Bermuda Platform Reef", location: "Bermuda", lat: 32.3078, lng: -64.7505, coralCoverage: 18, algaeCoverage: 50, sandOrRubble: 32, densityClass: "Sparse", heatIntensity: 0.22 },
-  { id: 16, name: "Ningaloo Reef", location: "Australia", lat: -22.6774, lng: 113.7437, coralCoverage: 48, algaeCoverage: 28, sandOrRubble: 24, densityClass: "Moderate", heatIntensity: 0.62 },
-  { id: 17, name: "Cocos Island Reef", location: "Costa Rica", lat: 5.5333, lng: -87.0667, coralCoverage: 65, algaeCoverage: 20, sandOrRubble: 15, densityClass: "Dense", heatIntensity: 0.85 },
-  { id: 18, name: "Galapagos Marine Reserve", location: "Ecuador", lat: -0.6667, lng: -90.5500, coralCoverage: 32, algaeCoverage: 40, sandOrRubble: 28, densityClass: "Moderate", heatIntensity: 0.42 },
-  { id: 19, name: "Gulf of Mexico Reef", location: "Mexico", lat: 19.4326, lng: -89.1333, coralCoverage: 12, algaeCoverage: 60, sandOrRubble: 28, densityClass: "Sparse", heatIntensity: 0.15 },
-  { id: 20, name: "Caribbean - Virgin Islands", location: "US Virgin Islands", lat: 18.3358, lng: -64.8963, coralCoverage: 20, algaeCoverage: 50, sandOrRubble: 30, densityClass: "Sparse", heatIntensity: 0.25 },
-  { id: 21, name: "Spermonde Archipelago", location: "Indonesia", lat: -5.0100, lng: 119.3300, coralCoverage: 35, algaeCoverage: 40, sandOrRubble: 25, densityClass: "Moderate", heatIntensity: 0.45 },
-  { id: 22, name: "Okinawa Reef", location: "Japan", lat: 26.3344, lng: 127.8056, coralCoverage: 44, algaeCoverage: 30, sandOrRubble: 26, densityClass: "Moderate", heatIntensity: 0.57 },
-  { id: 23, name: "Sri Lanka Reef", location: "Sri Lanka", lat: 7.8731, lng: 80.7718, coralCoverage: 29, algaeCoverage: 44, sandOrRubble: 27, densityClass: "Sparse", heatIntensity: 0.37 },
-  { id: 24, name: "Mozambique Channel Reef", location: "Mozambique", lat: -17.2683, lng: 35.5366, coralCoverage: 52, algaeCoverage: 26, sandOrRubble: 22, densityClass: "Moderate", heatIntensity: 0.67 },
-  { id: 25, name: "Comoros Reef", location: "Comoros", lat: -11.6455, lng: 43.3333, coralCoverage: 58, algaeCoverage: 22, sandOrRubble: 20, densityClass: "Dense", heatIntensity: 0.75 },
-];
+const ALLOWED_SORT_FIELDS = {
+  siteName: 'siteName',
+  countryRegion: 'countryRegion',
+  coralCoverPct: 'coralCoverPct',
+  algaePct: 'algaePct',
+  surveyDate: 'surveyDate',
+  densityClass: 'densityClass',
+};
 
 /**
  * GET /api/density/map
- * Returns all reef density data for map visualization
+ * Query params: search, densityClass, sortBy, sortDir, page, limit
  */
-const getMapData = async (req, res) => {
+const getMapData = async (req, res, next) => {
   try {
-    // In production, query MongoDB:
-    // const data = await DensityAnalysis.find().select(...).lean();
-    res.json({
+    const thresholds = getDensityThresholds();
+    if (mongoose.connection.readyState !== 1) {
+      return res.json({
+        success: true,
+        count: 0,
+        total: 0,
+        page: 1,
+        totalPages: 1,
+        thresholds,
+        sources: [],
+        lastIngestedAt: null,
+        data: [],
+      });
+    }
+
+    const search = String(req.query.search || '').trim();
+    const densityClass = String(req.query.densityClass || '').trim();
+    const sortBy = ALLOWED_SORT_FIELDS[req.query.sortBy] || 'surveyDate';
+    const sortDir = req.query.sortDir === 'asc' ? 1 : -1;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
+
+    const filter = { verified: true };
+    if (densityClass && ['Dense', 'Moderate', 'Sparse'].includes(densityClass)) {
+      filter.densityClass = densityClass;
+    }
+    if (search) {
+      const re = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ siteName: re }, { countryRegion: re }, { source: re }];
+    }
+
+    const [total, docs, latestDoc, distinctSources] = await Promise.all([
+      ReefSurvey.countDocuments(filter),
+      ReefSurvey.find(filter)
+        .sort({ [sortBy]: sortDir, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      ReefSurvey.findOne({ verified: true }).sort({ importedAt: -1 }).select('importedAt').lean(),
+      ReefSurvey.aggregate([
+        { $match: { verified: true } },
+        { $group: { _id: '$source', sourceUrl: { $first: '$sourceUrl' }, citation: { $first: '$citation' } } },
+      ]),
+    ]);
+
+    const data = docs.map((d) => ({
+      id: String(d._id),
+      name: d.siteName,
+      location: d.countryRegion,
+      lat: d.location?.coordinates?.[1] ?? null,
+      lng: d.location?.coordinates?.[0] ?? null,
+      surveyDate: d.surveyDate ? new Date(d.surveyDate).toISOString().slice(0, 10) : null,
+      method: d.method || null,
+      coralCoverage: d.coralCoverPct,
+      algaeCoverage: d.algaePct,
+      sandOrRubble: d.sandRubblePct,
+      otherCoverage: d.otherPct,
+      densityClass: d.densityClass,
+      source: d.source,
+      sourceUrl: d.sourceUrl,
+      citation: d.citation,
+    }));
+
+    return res.json({
       success: true,
-      count: MOCK_REEF_DENSITY_DATA.length,
-      data: MOCK_REEF_DENSITY_DATA,
+      count: data.length,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      thresholds,
+      sources: distinctSources.map((s) => ({
+        name: s._id,
+        url: s.sourceUrl,
+        citation: s.citation,
+      })),
+      lastIngestedAt: latestDoc?.importedAt || null,
+      data,
     });
   } catch (error) {
-    console.error('[DensityController] getMapData error:', error.message);
-    res.status(500).json({ success: false, message: 'Server error fetching density data' });
+    return next(error);
   }
 };
 
 /**
  * GET /api/density/stats
- * Returns aggregated global stats
  */
-const getGlobalStats = async (req, res) => {
+const getGlobalStats = async (req, res, next) => {
   try {
-    const totalReefs = MOCK_REEF_DENSITY_DATA.length;
-    const avgCoverage = Math.round(MOCK_REEF_DENSITY_DATA.reduce((sum, r) => sum + r.coralCoverage, 0) / totalReefs);
-    const denseReefs = MOCK_REEF_DENSITY_DATA.filter(r => r.densityClass === 'Dense').length;
-    const sparseReefs = MOCK_REEF_DENSITY_DATA.filter(r => r.densityClass === 'Sparse').length;
+    if (mongoose.connection.readyState !== 1) {
+      return res.json({
+        success: true,
+        data: { totalReefs: 0, avgCoralCoverage: 0, denseReefs: 0, moderateReefs: 0, sparseReefs: 0 },
+      });
+    }
 
-    res.json({
-      success: true,
-      data: {
-        totalReefs,
-        avgCoralCoverage: avgCoverage,
-        denseReefs,
-        moderateReefs: totalReefs - denseReefs - sparseReefs,
-        sparseReefs,
+    const [agg] = await ReefSurvey.aggregate([
+      { $match: { verified: true } },
+      {
+        $group: {
+          _id: null,
+          totalReefs: { $sum: 1 },
+          avgCoralCoverage: { $avg: '$coralCoverPct' },
+          denseReefs: { $sum: { $cond: [{ $eq: ['$densityClass', 'Dense'] }, 1, 0] } },
+          moderateReefs: { $sum: { $cond: [{ $eq: ['$densityClass', 'Moderate'] }, 1, 0] } },
+          sparseReefs: { $sum: { $cond: [{ $eq: ['$densityClass', 'Sparse'] }, 1, 0] } },
+        },
       },
+    ]);
+
+    return res.json({
+      success: true,
+      data: agg
+        ? {
+            totalReefs: agg.totalReefs,
+            avgCoralCoverage: Number((agg.avgCoralCoverage || 0).toFixed(1)),
+            denseReefs: agg.denseReefs,
+            moderateReefs: agg.moderateReefs,
+            sparseReefs: agg.sparseReefs,
+          }
+        : { totalReefs: 0, avgCoralCoverage: 0, denseReefs: 0, moderateReefs: 0, sparseReefs: 0 },
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Server error fetching stats' });
+    return next(error);
   }
 };
 
-module.exports = { getMapData, getGlobalStats };
+const csvRowSchema = z.object({
+  siteName: z.string().trim().min(1),
+  countryRegion: z.string().trim().min(1),
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  surveyDate: z.string().trim().min(4),
+  method: z.string().trim().optional().default('Transect'),
+  coralCoverPct: z.coerce.number().min(0).max(100),
+  algaePct: z.union([z.literal(''), z.coerce.number().min(0).max(100)]).optional(),
+  sandRubblePct: z.union([z.literal(''), z.coerce.number().min(0).max(100)]).optional(),
+  otherPct: z.union([z.literal(''), z.coerce.number().min(0).max(100)]).optional(),
+  source: z.string().trim().min(1),
+  sourceUrl: z.string().trim().url(),
+  citation: z.string().trim().min(1),
+});
+
+/**
+ * POST /api/density/upload (admin only)
+ * Uploads a CSV of reef benthic surveys with schema validation and a verified flag.
+ */
+const uploadSurveyCsv = async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return next(new ApiError(503, 'MongoDB is not connected.'));
+    }
+    if (!req.file) {
+      return next(new ApiError(400, 'Please upload a CSV file.'));
+    }
+
+    const verified = req.body.verified === 'true';
+    const rawRows = await new Promise((resolve, reject) => {
+      const list = [];
+      Readable.from(req.file.buffer)
+        .pipe(csvParser())
+        .on('data', (row) => list.push(row))
+        .on('end', () => resolve(list))
+        .on('error', reject);
+    });
+
+    if (!rawRows.length) {
+      return next(new ApiError(400, 'CSV file is empty.'));
+    }
+
+    const ops = [];
+    const errors = [];
+    rawRows.forEach((row, idx) => {
+      const parsed = csvRowSchema.safeParse(row);
+      if (!parsed.success) {
+        errors.push(`Row ${idx + 2}: ${parsed.error.issues[0]?.message || 'Invalid schema'}`);
+        return;
+      }
+      const d = parsed.data;
+      const dateObj = new Date(d.surveyDate);
+      if (Number.isNaN(dateObj.getTime())) {
+        errors.push(`Row ${idx + 2}: Invalid surveyDate`);
+        return;
+      }
+      const externalKey = `admin-csv-${d.siteName}-${dateObj.toISOString().slice(0, 10)}-${d.lat.toFixed(3)}-${d.lng.toFixed(3)}`;
+      ops.push({
+        updateOne: {
+          filter: { externalKey },
+          update: {
+            $set: {
+              externalKey,
+              siteName: d.siteName,
+              countryRegion: d.countryRegion,
+              location: { type: 'Point', coordinates: [d.lng, d.lat] },
+              surveyDate: dateObj,
+              method: d.method,
+              coralCoverPct: d.coralCoverPct,
+              algaePct: d.algaePct === '' || d.algaePct == null ? null : Number(d.algaePct),
+              sandRubblePct:
+                d.sandRubblePct === '' || d.sandRubblePct == null ? null : Number(d.sandRubblePct),
+              otherPct: d.otherPct === '' || d.otherPct == null ? null : Number(d.otherPct),
+              densityClass: classifyCoralDensity(d.coralCoverPct),
+              source: d.source,
+              sourceUrl: d.sourceUrl,
+              citation: d.citation,
+              verified,
+              importedAt: new Date(),
+            },
+          },
+          upsert: true,
+        },
+      });
+    });
+
+    if (errors.length && !ops.length) {
+      return next(new ApiError(422, errors.slice(0, 5).join('; ')));
+    }
+
+    if (ops.length) {
+      await ReefSurvey.bulkWrite(ops, { ordered: false });
+    }
+
+    return res.status(201).json({
+      success: true,
+      imported: ops.length,
+      rejected: errors.length,
+      errors: errors.slice(0, 10),
+      verified,
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
+ * POST /api/density/ingest (admin only)
+ * Triggers on-demand ingestion from NOAA NCEI NCRMP ERDDAP.
+ */
+const triggerNcrmpIngest = async (req, res, next) => {
+  try {
+    const count = await ingestNcrmpSurveys();
+    return res.json({ success: true, imported: count });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+module.exports = {
+  getMapData,
+  getGlobalStats,
+  uploadSurveyCsv,
+  triggerNcrmpIngest,
+};

@@ -10,20 +10,20 @@ export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true); // true while we check stored token on mount
 
-  // On mount: restore session from localStorage token
+  // ── On mount: restore session from localStorage ───────────────────────────
   useEffect(() => {
     const token = localStorage.getItem('rw_token');
     if (!token) { setLoading(false); return; }
 
     getMe()
       .then(({ data }) => setUser(data.user))
-      .catch(() => localStorage.removeItem('rw_token'))
+      .catch(() => localStorage.removeItem('rw_token')) // token expired / invalid
       .finally(() => setLoading(false));
   }, []);
 
-  // login(email, password) — throws on failure
+  // ── login(email, password) → throws on failure ────────────────────────────
   const login = useCallback(async (email, password) => {
     const { data } = await apiLogin({ email, password });
     localStorage.setItem('rw_token', data.token);
@@ -31,7 +31,7 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
-  // register(fields) — throws on failure
+  // ── register(name, email, password, role?) → throws on failure ───────────
   const register = useCallback(async (fields) => {
     const { data } = await apiRegister(fields);
     localStorage.setItem('rw_token', data.token);
@@ -39,7 +39,7 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
-  // logout
+  // ── logout ────────────────────────────────────────────────────────────────
   const logout = useCallback(() => {
     localStorage.removeItem('rw_token');
     setUser(null);

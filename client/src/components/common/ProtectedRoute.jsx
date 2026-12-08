@@ -3,16 +3,18 @@ import { useAuth } from '../../hooks/useAuth';
 
 /**
  * <ProtectedRoute>
- * Redirects unauthenticated users to /login,
- * preserving the intended URL so they can be redirected back after sign-in.
+ * Wraps any route that requires the user to be signed in.
+ * If not authenticated → redirects to /login (preserving the intended URL
+ * in location.state so we can redirect back after login).
  *
- * Usage:
+ * Usage in AppRoutes:
  *   <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
  */
 export default function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
+  // While the auth context is still restoring the session, show nothing
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#061a22]">
@@ -22,6 +24,7 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!user) {
+    // Not signed in — redirect to login, remember where we came from
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 

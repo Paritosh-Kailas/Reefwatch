@@ -11,10 +11,10 @@ const storage = multer.diskStorage({
 });
 
 const fileFilter = (req, file, cb) => {
-  const allowed = /jpeg|jpg|png|webp/;
-  const ext = allowed.test(path.extname(file.originalname).toLowerCase());
-  const mime = allowed.test(file.mimetype);
-  if (ext && mime) {
+  const allowedExtensions = new Set(['.jpeg', '.jpg', '.png', '.webp']);
+  const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  const extension = path.extname(file.originalname).toLowerCase();
+  if (allowedExtensions.has(extension) && allowedMimeTypes.has(file.mimetype)) {
     cb(null, true);
   } else {
     cb(new ApiError(400, 'Only image files (jpg, png, webp) are allowed'));
@@ -27,4 +27,11 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
 });
 
+const memoryUpload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
+});
+
 module.exports = upload;
+module.exports.memoryUpload = memoryUpload;

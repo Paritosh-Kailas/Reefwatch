@@ -56,10 +56,11 @@ export default function HomePage() {
           {[
             { icon: '🗺️', title: 'Global Pollution Map', desc: 'Open the interactive global map of archived NOAA NCEI microplastics observations, inspect sample markers and source measurements.', to: '/dashboard', action: 'Explore map →' },
             { icon: '🤖', title: 'AI Coral Analysis', desc: 'Planned module. Image-based coral health analysis is not yet connected to a verified production model.' },
-            { icon: '🐠', title: 'Species Catalog', desc: 'Planned module. Species records need a verified catalog source before public release.' },
+            { icon: '🐠', title: 'Species Catalog', desc: 'Search stony corals (Scleractinia) via WoRMS, OBIS and GBIF with taxonomy, photos and distribution maps.', to: '/species', action: 'Browse species →' },
+            { icon: '🧪', title: 'AI Species Scanner', desc: 'Upload a reef image for Hugging Face classification and save geolocated scan results to the map.', to: '/scanner', action: 'Open scanner →' },
             { icon: '🧪', title: 'Debris Detection', desc: 'Planned module. Image detection requires a configured and evaluated model.' },
-            { icon: '📊', title: 'Density Reports', desc: 'Open the reef-density report to review summary statistics, search reef records, filter density classes and export the visible rows as CSV. Current values are illustrative.', to: '/reports/density', action: 'View density report →' },
-            { icon: '📋', title: 'Research Reports', desc: 'Planned module. Report generation is not yet part of the verified map workflow.' },
+            { icon: '📊', title: 'Density Reports', desc: 'Open the reef-density report to review recorded coverage statistics, filter density classes and export the visible rows as CSV.', to: '/reports/density', action: 'View density report →' },
+            { icon: '📋', title: 'Research Reports', desc: 'Generate regional synthesis reports from NOAA NCEI microplastics, verified reef surveys, community photos, OBIS species, and Coral Reef Watch with PDF export.', to: '/reports/research', action: 'Generate report →' },
           ].map((feature) => {
             const cardClass = "group block rounded-2xl border border-teal-900/40 bg-[#071f26]/60 p-6 transition hover:-translate-y-1 hover:border-teal-500/70 hover:bg-[#0a2b33]/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400";
             const content = (

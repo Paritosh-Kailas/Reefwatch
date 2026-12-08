@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check for demo/mock data
+        run: node scripts/check-no-demo-data.js
       - name: Install frontend dependencies
         working-directory: client
         run: npm install

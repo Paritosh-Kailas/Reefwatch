@@ -10,7 +10,7 @@ const connectDB = async () => {
     console.log(`[Database] MongoDB Connected: ${conn.connection.host}`);
   } catch (error) {
     console.error(`[Database Error] Connection failed: ${error.message}`);
-    process.exit(1);
+    console.error('[Database] Continuing without MongoDB; auth and community uploads require a valid MONGO_URI.');
   }
 };
 
