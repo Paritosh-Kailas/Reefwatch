@@ -19,15 +19,21 @@ const speciesDetectionSchema = new mongoose.Schema(
       depthMeters: Number,
       waterTempCelsius: Number,
       location: {
-        type: {
-          type: String,
-          enum: ['Point'],
-          default: 'Point',
-        },
-        coordinates: {
-          type: [Number], // [longitude, latitude]
-          default: [0, 0],
-        },
+        type: new mongoose.Schema(
+          {
+            type: {
+              type: String,
+              enum: ['Point'],
+              default: 'Point',
+            },
+            coordinates: {
+              type: [Number], // [longitude, latitude]
+              required: true,
+            },
+          },
+          { _id: false }
+        ),
+        default: undefined,
       },
       scannedAt: {
         type: Date,
@@ -51,10 +57,16 @@ const speciesDetectionSchema = new mongoose.Schema(
           max: 1,
         },
         boundingBox: {
-          xMin: { type: Number, required: true },
-          yMin: { type: Number, required: true },
-          xMax: { type: Number, required: true },
-          yMax: { type: Number, required: true },
+          type: new mongoose.Schema(
+            {
+              xMin: Number,
+              yMin: Number,
+              xMax: Number,
+              yMax: Number,
+            },
+            { _id: false }
+          ),
+          default: undefined,
         },
       },
     ],

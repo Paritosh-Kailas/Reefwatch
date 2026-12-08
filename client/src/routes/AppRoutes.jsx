@@ -13,6 +13,7 @@ import RegisterPage from '../pages/RegisterPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 import ResetPasswordPage from '../pages/ResetPasswordPage';
 import NotFoundPage from '../pages/NotFoundPage';
+import ScannerPage from '../pages/ScannerPage';
 
 export default function AppRoutes() {
   return (
@@ -22,6 +23,7 @@ export default function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/reports/density" element={<ReportsPage />} />
+        <Route path="/scanner" element={<ScannerPage />} />
         <Route
           path="/reports/research"
           element={

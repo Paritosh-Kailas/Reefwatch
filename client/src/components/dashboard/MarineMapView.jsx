@@ -18,6 +18,7 @@ import 'leaflet/dist/leaflet.css';
 import 'leaflet.markercluster/dist/MarkerCluster.css';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import axiosInstance from '../../api/axiosInstance';
+import { getDetectionMap } from '../../api/detectionApi';
 import { getCommunityCorals, getPollutionMap } from '../../api/pollutionApi';
 import { getSpeciesCatalogDetail } from '../../api/speciesApi';
 import CoralReefLayer from './CoralReefLayer';
@@ -129,6 +130,7 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
   const [panelOpen, setPanelOpen] = useState(true);
 
   const [communityCorals, setCommunityCorals] = useState([]);
+  const [detectionScans, setDetectionScans] = useState([]);
   const [speciesOccurrences, setSpeciesOccurrences] = useState([]);
   const [tileFallback, setTileFallback] = useState(false);
   const tileErrCount = useRef(0);
@@ -186,6 +188,17 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
     }
   }, [speciesFilter]);
 
+  const loadDetectionScans = useCallback(async () => {
+    try {
+      const response = await getDetectionMap();
+      const scans = response?.data?.data ?? [];
+      setDetectionScans(Array.isArray(scans) ? scans : []);
+    } catch (error) {
+      console.warn('AI scan map data unavailable.', error);
+      setDetectionScans([]);
+    }
+  }, []);
+
   useEffect(() => {
     const qLat = Number(searchParams.get('lat'));
     const qLng = Number(searchParams.get('lng'));
@@ -205,11 +218,13 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
   useEffect(() => {
     load(false);
     loadCommunityCorals();
+    loadDetectionScans();
 
     const pollTimer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         load(false);
         loadCommunityCorals();
+        loadDetectionScans();
       }
     }, REFRESH_MS);
 
@@ -223,6 +238,7 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
       if (document.visibilityState === 'visible') {
         load(false);
         loadCommunityCorals();
+        loadDetectionScans();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -232,7 +248,7 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
       clearInterval(pingTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [load, loadCommunityCorals]);
+  }, [load, loadCommunityCorals, loadDetectionScans]);
 
   const shown = useMemo(
     () =>
@@ -295,6 +311,7 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
         <Pane name="hotspotsPane" style={{ zIndex: 650 }} />
         <Pane name="communityPane" style={{ zIndex: 660 }} />
         <Pane name="speciesPane" style={{ zIndex: 670 }} />
+        <Pane name="detectionPane" style={{ zIndex: 680 }} />
 
         {/* Layer 1: Coral Reefs (UNEP-WCMC / WRI / TNC / WorldFish) */}
         <CoralReefLayer
@@ -447,6 +464,45 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
             </Tooltip>
           </CircleMarker>
         ))}
+
+        {detectionScans
+          .filter((scan) => !reefBelt || (scan.lat >= -32 && scan.lat <= 32))
+          .map((scan) => {
+            const topDetection = scan.detections?.[0];
+            const confidence = Number(topDetection?.confidence);
+            return (
+              <CircleMarker
+                key={scan._id}
+                pane="detectionPane"
+                center={[scan.lat, scan.lng]}
+                radius={7 + (Number.isFinite(confidence) ? confidence * 5 : 0)}
+                pathOptions={{
+                  color: '#67e8f9',
+                  weight: 2,
+                  fillColor: '#22d3ee',
+                  fillOpacity: 0.9,
+                }}
+              >
+                <Popup closeButton={false} minWidth={220}>
+                  <div>
+                    <h3 className="text-sm font-bold text-sky-700">AI species scan</h3>
+                    {topDetection && (
+                      <p className="mt-1 text-sm">
+                        <b>{topDetection.label}</b>
+                        {Number.isFinite(confidence) && ` · ${Math.round(confidence * 100)}%`}
+                      </p>
+                    )}
+                    {scan.imageUrl && (
+                      <img src={scan.imageUrl} alt="Saved reef scan" className="mt-2 max-h-32 w-full rounded object-cover" />
+                    )}
+                    {scan.metadata?.depthMeters !== undefined && (
+                      <p className="mt-1 text-xs text-slate-500">Depth: {scan.metadata.depthMeters} m</p>
+                    )}
+                  </div>
+                </Popup>
+              </CircleMarker>
+            );
+          })}
       </MapContainer>
 
       {/* Mobile sidebar toggle */}
@@ -501,6 +557,12 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
           {lastUpdated && !fetchError && (
             <p className="mt-1.5 text-[10px] text-teal-100/50">
               Last updated: {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </p>
+          )}
+
+          {detectionScans.length > 0 && (
+            <p className="mt-2 rounded-lg bg-cyan-950/50 px-2 py-1 text-[11px] text-cyan-300">
+              ◉ {detectionScans.length} AI species scan{detectionScans.length === 1 ? '' : 's'} on map
             </p>
           )}
 
