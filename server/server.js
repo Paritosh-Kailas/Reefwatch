@@ -20,10 +20,11 @@ const errorHandler = require('./middleware/errormiddleware');
 
 const app = express();
 
-// Allow an explicit comma-separated allowlist. Vercel preview URLs for this
-// project are also allowed so preview deployments can call the API.
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
-  .split(',')
+// Allow explicit comma-separated origins from CLIENT_URL and FRONTEND_URL,
+// plus Vercel preview URLs for this project.
+const allowedOrigins = [process.env.CLIENT_URL, process.env.FRONTEND_URL, 'http://localhost:5173']
+  .filter(Boolean)
+  .flatMap((v) => v.split(','))
   .map((origin) => origin.trim())
   .filter(Boolean);
 
@@ -65,7 +66,11 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/reefs', reefsRoutes);
 app.use('/api/community-corals', communityCoralRoutes);
 
-// Health check
+// Health checks (Render + API)
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok' });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -84,6 +89,6 @@ app.use((req, res) => {
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`[Server] Reefwatch API running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`[Server] Reefwatch API listening on 0.0.0.0:${PORT} [${process.env.NODE_ENV || 'development'}]`);
 });
