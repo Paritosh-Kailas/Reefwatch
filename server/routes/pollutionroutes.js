@@ -1,8 +1,8 @@
 const express = require('express');
-const { getPollutionHotspots } = require('../controllers/pollutioncontroller');
+const { getPollutionMap } = require('../controllers/pollutioncontroller');
 
 const router = express.Router();
 
-router.get('/map', getPollutionHotspots);
+router.get('/map', getPollutionMap);
 
 module.exports = router;

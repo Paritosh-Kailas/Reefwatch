@@ -89,9 +89,9 @@ export default function ScannerPage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
       <header className="mb-6">
-        <h1 className="font-serif text-3xl font-bold tracking-tight">AI Species Scanner</h1>
+        <h1 className="font-serif text-3xl font-bold tracking-tight">AI Coral &amp; Species Scanner</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Upload a reef image. Hugging Face predictions are saved and displayed on the map when coordinates are provided.
+          Upload a reef image. Species predictions use the configured Hugging Face service; bleaching and plastic models run locally when enabled. The first local scan may take a few minutes to download and load models. Results appear on the map when coordinates are provided.
         </p>
       </header>
 
@@ -158,10 +158,55 @@ export default function ScannerPage() {
               </div>
             </div>
           ))}
+          {result?.analysisResults?.coralBleaching && (
+            <div className="mt-3 rounded-xl border border-amber-900/40 p-3">
+              <b>Coral bleaching</b>
+              <p className="mt-1 text-sm">
+                {result.analysisResults.coralBleaching.label === 'CORAL_BL'
+                  ? 'Bleached-coral class'
+                  : 'Healthy-coral class'}
+                {' · '}
+                {Math.round(result.analysisResults.coralBleaching.confidence * 100)}%
+              </p>
+              <p className="mt-2 text-xs text-slate-500">
+                Whole-image classification; it does not check whether the image contains coral or outline affected areas.
+              </p>
+            </div>
+          )}
+          {result?.analysisResults?.plastic && (
+            <div className="mt-3 rounded-xl border border-cyan-900/40 p-3">
+              <b>Plastic detections</b>
+              {result.analysisResults.plastic.detections.length === 0 ? (
+                <p className="mt-1 text-sm text-slate-400">No plastic objects detected.</p>
+              ) : (
+                result.analysisResults.plastic.detections.map((detection, index) => (
+                  <p key={`${detection.label}-${index}`} className="mt-1 text-sm">
+                    {detection.label} · {Math.round(detection.confidence * 100)}%
+                    {' · box '}
+                    {[
+                      detection.boundingBox.xMin,
+                      detection.boundingBox.yMin,
+                      detection.boundingBox.xMax,
+                      detection.boundingBox.yMax,
+                    ].map((coordinate) => Math.round(coordinate)).join(', ')} px
+                  </p>
+                ))
+              )}
+              <p className="mt-2 text-xs text-slate-500">
+                Boxes are pixel coordinates in this image, not map locations.
+              </p>
+            </div>
+          )}
           {result && (
-            <Link to="/dashboard" className="mt-5 inline-block text-sm font-semibold text-teal-300">
-              View saved scan on map →
-            </Link>
+            result.metadata?.location ? (
+              <Link to="/dashboard" className="mt-5 inline-block text-sm font-semibold text-teal-300">
+                View saved scan on map →
+              </Link>
+            ) : (
+              <p className="mt-4 text-sm text-slate-400">
+                Scan saved. Add latitude and longitude to show it on the map.
+              </p>
+            )
           )}
         </aside>
       </div>

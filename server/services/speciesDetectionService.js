@@ -7,6 +7,7 @@ const {
   uploadBufferToCloudinary,
   deleteFromCloudinary,
 } = require('../utils/imageprocessor');
+const { analyzeImage } = require('../local-inference/localAiService');
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -27,6 +28,7 @@ const detectSpecies = async ({
   userId,
   metadata,
   classifier = classifyImage,
+  analyzer = analyzeImage,
   uploader = uploadBufferToCloudinary,
   deleter = deleteFromCloudinary,
 }) => {
@@ -34,7 +36,10 @@ const detectSpecies = async ({
     throw new ApiError(400, 'An image file is required');
   }
 
-  const predictions = await classifier(imageBuffer, { mimeType });
+  const [predictions, analysisResults] = await Promise.all([
+    classifier(imageBuffer, { mimeType }),
+    analyzer(imageBuffer),
+  ]);
   const detections = await Promise.all(
     predictions.map(async ({ label, score }) => {
       const speciesId = await findSpeciesId(label);
@@ -55,6 +60,7 @@ const detectSpecies = async ({
       cloudinaryPublicId: image.publicId,
       metadata,
       detections,
+      ...(analysisResults ? { analysisResults } : {}),
       modelUsed: HF_MODEL_ID || process.env.HF_ENDPOINT_URL,
       rawModelOutput: predictions,
     });
