@@ -1,6 +1,7 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 
+// Keeping all existing nav links exactly as they were
 const links = [
   { to: '/', label: 'Home' },
   { to: '/dashboard', label: 'Global pollution map' },
