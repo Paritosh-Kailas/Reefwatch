@@ -1,5 +1,39 @@
 const mongoose = require('mongoose');
 
+const boundingBoxSchema = new mongoose.Schema(
+  {
+    xMin: Number,
+    yMin: Number,
+    xMax: Number,
+    yMax: Number,
+  },
+  { _id: false }
+);
+
+const analysisResultsSchema = new mongoose.Schema(
+  {
+    coralBleaching: {
+      label: { type: String, required: true },
+      confidence: { type: Number, required: true, min: 0, max: 1 },
+      modelUsed: { type: String, required: true },
+    },
+    plastic: {
+      modelUsed: { type: String, required: true },
+      detections: [
+        {
+          label: { type: String, required: true },
+          confidence: { type: Number, required: true, min: 0, max: 1 },
+          boundingBox: {
+            type: boundingBoxSchema,
+            required: true,
+          },
+        },
+      ],
+    },
+  },
+  { _id: false }
+);
+
 const speciesDetectionSchema = new mongoose.Schema(
   {
     userId: {
@@ -70,6 +104,10 @@ const speciesDetectionSchema = new mongoose.Schema(
         },
       },
     ],
+    analysisResults: {
+      type: analysisResultsSchema,
+      default: undefined,
+    },
     modelUsed: {
       type: String,
       default: 'marine-species-yolo-v8',

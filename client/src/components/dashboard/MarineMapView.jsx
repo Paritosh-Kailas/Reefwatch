@@ -470,6 +470,8 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
           .map((scan) => {
             const topDetection = scan.detections?.[0];
             const confidence = Number(topDetection?.confidence);
+            const bleaching = scan.analysisResults?.coralBleaching;
+            const plastic = scan.analysisResults?.plastic;
             return (
               <CircleMarker
                 key={scan._id}
@@ -485,12 +487,43 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
               >
                 <Popup closeButton={false} minWidth={220}>
                   <div>
-                    <h3 className="text-sm font-bold text-sky-700">AI species scan</h3>
+                    <h3 className="text-sm font-bold text-sky-700">AI scan results</h3>
                     {topDetection && (
                       <p className="mt-1 text-sm">
-                        <b>{topDetection.label}</b>
+                        <b>Species: {topDetection.label}</b>
                         {Number.isFinite(confidence) && ` · ${Math.round(confidence * 100)}%`}
                       </p>
+                    )}
+                    {bleaching && (
+                      <div>
+                        <p className="mt-1 text-sm">
+                          <b>Bleaching:</b>{' '}
+                          {bleaching.label === 'CORAL_BL' ? 'Bleached-coral class' : 'Healthy-coral class'}
+                          {` · ${Math.round(bleaching.confidence * 100)}%`}
+                        </p>
+                        <p className="text-xs text-slate-500">Whole-image class; does not verify coral is present or map affected areas.</p>
+                      </div>
+                    )}
+                    {plastic && (
+                      <div className="mt-1 text-sm">
+                        <b>Plastic:</b>
+                        {plastic.detections.length === 0 ? (
+                          <span> no plastic objects detected</span>
+                        ) : (
+                          plastic.detections.map((detection, index) => (
+                            <p key={`${detection.label}-${index}`} className="mt-1">
+                              {detection.label} · {Math.round(detection.confidence * 100)}%
+                              {' · box '}
+                              {[
+                                detection.boundingBox.xMin,
+                                detection.boundingBox.yMin,
+                                detection.boundingBox.xMax,
+                                detection.boundingBox.yMax,
+                              ].map((coordinate) => Math.round(coordinate)).join(', ')} px
+                            </p>
+                          ))
+                        )}
+                      </div>
                     )}
                     {scan.imageUrl && (
                       <img src={scan.imageUrl} alt="Saved reef scan" className="mt-2 max-h-32 w-full rounded object-cover" />
@@ -562,7 +595,7 @@ export default function MarineMapView({ className = 'h-[680px]' }) {
 
           {detectionScans.length > 0 && (
             <p className="mt-2 rounded-lg bg-cyan-950/50 px-2 py-1 text-[11px] text-cyan-300">
-              ◉ {detectionScans.length} AI species scan{detectionScans.length === 1 ? '' : 's'} on map
+              ◉ {detectionScans.length} AI scan{detectionScans.length === 1 ? '' : 's'} on map
             </p>
           )}
 

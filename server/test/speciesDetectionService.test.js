@@ -4,8 +4,10 @@ const assert = require('node:assert/strict');
 const originalToken = process.env.HF_API_TOKEN;
 const originalModel = process.env.HF_MODEL_ID;
 const originalEndpoint = process.env.HF_ENDPOINT_URL;
+const originalLocalAiEnabled = process.env.LOCAL_AI_ENABLED;
 process.env.HF_API_TOKEN = 'test-token';
 process.env.HF_MODEL_ID = 'test-marine-classifier';
+delete process.env.LOCAL_AI_ENABLED;
 
 const SpeciesDetection = require('../models/speciesdetection');
 const Species = require('../models/species');
@@ -51,6 +53,8 @@ after(() => {
   else process.env.HF_MODEL_ID = originalModel;
   if (originalEndpoint === undefined) delete process.env.HF_ENDPOINT_URL;
   else process.env.HF_ENDPOINT_URL = originalEndpoint;
+  if (originalLocalAiEnabled === undefined) delete process.env.LOCAL_AI_ENABLED;
+  else process.env.LOCAL_AI_ENABLED = originalLocalAiEnabled;
 });
 
 test('classification results are normalized and persistence links catalog matches', async () => {
@@ -83,6 +87,21 @@ test('classification results are normalized and persistence links catalog matche
     userId: 'user-id',
     metadata: { location: { type: 'Point', coordinates: [10, 20] } },
     classifier: async () => predictions,
+    analyzer: async () => ({
+      coralBleaching: {
+        label: 'CORAL_BL',
+        confidence: 0.88,
+        modelUsed: 'NMFS-OSI/noaa-esd-coral-bleaching-vit-classifier-v1',
+      },
+      plastic: {
+        modelUsed: 'TopKek/detr-resnet-50_plastic_in_river',
+        detections: [{
+          label: 'PLASTIC_BOTTLE',
+          confidence: 0.81,
+          boundingBox: { xMin: 5, yMin: 6, xMax: 20, yMax: 30 },
+        }],
+      },
+    }),
   });
 
   assert.equal(record, savedDetection);
@@ -92,6 +111,8 @@ test('classification results are normalized and persistence links catalog matche
   assert.equal(record.detections[0].confidence, 0.92);
   assert.equal(record.detections[0].boundingBox, undefined);
   assert.deepEqual(record.metadata.location.coordinates, [10, 20]);
+  assert.equal(record.analysisResults.coralBleaching.label, 'CORAL_BL');
+  assert.equal(record.analysisResults.plastic.detections[0].label, 'PLASTIC_BOTTLE');
 });
 
 test('classification fails explicitly when the Hugging Face token is missing', async () => {
@@ -194,6 +215,32 @@ test('classification records validate without detection bounding boxes or coordi
   assert.equal(record.metadata.location, undefined);
 });
 
+test('classification records validate local bleaching and plastic analysis results', () => {
+  const record = new SpeciesDetection({
+    userId: new SpeciesDetection.base.Types.ObjectId(),
+    imageUrl: 'https://images.example.test/scan.jpg',
+    detections: [{ label: 'Clownfish', confidence: 0.92 }],
+    analysisResults: {
+      coralBleaching: {
+        label: 'CORAL_BL',
+        confidence: 0.88,
+        modelUsed: 'NMFS-OSI/noaa-esd-coral-bleaching-vit-classifier-v1',
+      },
+      plastic: {
+        modelUsed: 'TopKek/detr-resnet-50_plastic_in_river',
+        detections: [{
+          label: 'PLASTIC_BOTTLE',
+          confidence: 0.81,
+          boundingBox: { xMin: 5, yMin: 6, xMax: 20, yMax: 30 },
+        }],
+      },
+    },
+  });
+
+  assert.equal(record.validateSync(), undefined);
+  assert.equal(record.analysisResults.plastic.detections[0].boundingBox.xMax, 20);
+});
+
 test('detection rejects an empty image before calling the classifier', async () => {
   await assert.rejects(
     detectSpecies({
@@ -239,8 +286,18 @@ test('detection removes an uploaded image when database persistence fails', asyn
 });
 
 test('map feed emits valid geolocated scans as latitude/longitude points', async () => {
+  const analysisResults = {
+    coralBleaching: {
+      label: 'CORAL_BL',
+      confidence: 0.88,
+      modelUsed: 'NMFS-OSI/noaa-esd-coral-bleaching-vit-classifier-v1',
+    },
+    plastic: { modelUsed: 'TopKek/detr-resnet-50_plastic_in_river', detections: [] },
+  };
+  let selectedFields;
   SpeciesDetection.find = () => ({
-    select() {
+    select(fields) {
+      selectedFields = fields;
       return this;
     },
     sort() {
@@ -254,6 +311,7 @@ test('map feed emits valid geolocated scans as latitude/longitude points', async
         {
           _id: 'scan-1',
           metadata: { location: { type: 'Point', coordinates: [12, 34] } },
+          analysisResults,
         },
         {
           _id: 'scan-2',
@@ -272,4 +330,6 @@ test('map feed emits valid geolocated scans as latitude/longitude points', async
   assert.equal(response.data[0]._id, 'scan-1');
   assert.equal(response.data[0].lat, 34);
   assert.equal(response.data[0].lng, 12);
+  assert.equal(response.data[0].analysisResults.coralBleaching.label, 'CORAL_BL');
+  assert.match(selectedFields, /\banalysisResults\b/);
 });

@@ -32,7 +32,7 @@ const getDetectionMap = async (req, res, next) => {
       'metadata.location.coordinates.0': { $exists: true },
       'metadata.location.coordinates.1': { $exists: true },
     })
-      .select('imageUrl detections modelUsed metadata.location createdAt')
+      .select('imageUrl detections analysisResults modelUsed metadata.location metadata.depthMeters createdAt')
       .sort({ createdAt: -1 })
       .limit(5000)
       .lean();

@@ -9,7 +9,8 @@ Reefwatch is a React + Express application for exploring marine microplastics ob
 | Browser route | Feature | Data status |
 |---|---|---|
 | `/` | Reefwatch home page with feature cards | Navigation/overview |
-| `/dashboard` | Multi-layer global map: NOAA NCEI microplastics hotspots, toggleable UNEP-WCMC coral reef polygons (with ≤50 km high-pollution highlight), community coral photos, and species OBIS overlay | Live-fetched archived NOAA observations + UNEP-WCMC ArcGIS + Supabase community photos |
+| `/dashboard` | Multi-layer map with NOAA NCEI microplastics hotspots, coral reefs, community photos, species observations, and geolocated AI scan markers with result popups | Archived NOAA observations + UNEP-WCMC ArcGIS + Supabase community photos + saved AI scans |
+| `/scanner` | Protected image scanner for species, with optional local-CPU bleaching and plastic analysis | Hugging Face species classifier + optional local Transformers models |
 | `/species` | Searchable coral species catalog (Scleractinia) with family/genus filters and pagination | Live-proxied from WoRMS, OBIS and GBIF |
 | `/species/:aphiaId` | Species taxonomy, GBIF photos, OBIS occurrence map, and "View on global map" link | Live-proxied from WoRMS, OBIS and GBIF |
 | `/report-coral` | Protected geotagged coral photo upload (EXIF GPS extraction + stripping, browser geolocation, draggable mini-map) | Stored in MongoDB (`CommunityCoral`) or Cloudinary |
@@ -163,7 +164,7 @@ The tables below list the tracked project files and briefly describe the purpose
 | `client/src/pages/NotFoundPage.jsx` | Fallback page for unknown browser routes. |
 | `client/src/pages/AnalysisDetailsPage.jsx` | **Placeholder:** reserved for a future analysis-detail view. |
 | `client/src/pages/ProfilePage.jsx` | **Placeholder:** reserved for a user profile page. |
-| `client/src/pages/ScannerPage.jsx` | **Placeholder:** reserved for an image-scanning workflow. |
+| `client/src/pages/ScannerPage.jsx` | Protected image-scanning UI; displays species, bleaching, and plastic results returned by the backend. |
 | `client/src/pages/SpeciesCatalogPage.jsx` | **Placeholder:** reserved for a species catalogue page. |
 | `client/src/main.tsx` | Unused TypeScript starter entry; active entry is `main.jsx`. |
 | `client/src/App.tsx` | Unused TypeScript starter root component; active root is `App.jsx`. |
@@ -190,7 +191,7 @@ The tables below list the tracked project files and briefly describe the purpose
 | File | Explanation |
 |---|---|
 | `client/src/components/common/Navbar.jsx` | Shared top navigation with links to Home, Global pollution map, Density report and sign-in. |
-| `client/src/components/dashboard/MarineMapView.jsx` | Main Leaflet map; fetches pollution observations, renders markers/popups, filters, summary metrics, source details and labelled fallback demo markers. |
+| `client/src/components/dashboard/MarineMapView.jsx` | Main Leaflet map; renders pollution observations and geolocated AI scan markers/popups alongside reef and community-photo layers. |
 | `client/src/components/common/AlertBanner.jsx` | **Placeholder:** intended reusable alert/banner component. |
 | `client/src/components/common/Footer.jsx` | **Placeholder:** intended shared footer. |
 | `client/src/components/common/LoadingSpinner.jsx` | **Placeholder:** intended loading indicator. |
@@ -291,7 +292,7 @@ The tables below list the tracked project files and briefly describe the purpose
 | `server/models/pollutionanalysis.js` | Mongoose schema for saved pollution-analysis records. |
 | `server/models/coralanalysis.js` | Mongoose schema for saved coral-analysis records. |
 | `server/models/species.js` | Mongoose schema for species catalogue entries. |
-| `server/models/speciesdetection.js` | Mongoose schema for species-detection records. |
+| `server/models/speciesdetection.js` | Mongoose schema for species detections and optional bleaching/plastic analysis results. |
 | `server/models/report.js` | Mongoose schema for saved reports. |
 | `server/middleware/authmiddleware.js` | Verifies JWTs and applies authentication/role checks to protected routes. |
 | `server/middleware/errormiddleware.js` | Converts thrown/request errors into consistent API error responses. |
@@ -302,7 +303,10 @@ The tables below list the tracked project files and briefly describe the purpose
 | `server/services/huggingFaceService.js` | Helper for calling Hugging Face inference for image/model tasks. |
 | `server/services/pollutionAnalysisService.js` | Pollution image-analysis service stub/mock; separate from the CSV-backed map controller. |
 | `server/services/reportService.js` | Report service layer/stub for report generation and persistence. |
-| `server/services/speciesDetectionService.js` | Species-detection service layer/stub for model-based identification. |
+| `server/services/speciesDetectionService.js` | Runs species classification, optional local analysis, image storage, and scan persistence. |
+| `server/local-inference/localAiService.js` | Starts and communicates with the optional persistent local-CPU inference worker. |
+| `server/local-inference/worker.py` | Loads the bleaching and plastic models once and returns image-level results. |
+| `server/local-inference/README.md` | Local CPU installation, configuration, model licensing, and limitations. |
 | `server/utils/apierror.js` | Custom API error class carrying HTTP status information. |
 | `server/utils/generatetoken.js` | Creates signed JWT authentication tokens. |
 | `server/utils/imageprocessor.js` | Image-processing helper used by image-analysis workflows. |

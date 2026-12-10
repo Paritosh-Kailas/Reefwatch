@@ -55,10 +55,7 @@ export default function HomePage() {
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {[
             { icon: '🗺️', title: 'Global Pollution Map', desc: 'Open the interactive global map of archived NOAA NCEI microplastics observations, inspect sample markers and source measurements.', to: '/dashboard', action: 'Explore map →' },
-            { icon: '🤖', title: 'AI Coral Analysis', desc: 'Planned module. Image-based coral health analysis is not yet connected to a verified production model.' },
-            { icon: '🐠', title: 'Species Catalog', desc: 'Search stony corals (Scleractinia) via WoRMS, OBIS and GBIF with taxonomy, photos and distribution maps.', to: '/species', action: 'Browse species →' },
-            { icon: '🧪', title: 'AI Species Scanner', desc: 'Upload a reef image for Hugging Face classification and save geolocated scan results to the map.', to: '/scanner', action: 'Open scanner →' },
-            { icon: '🧪', title: 'Debris Detection', desc: 'Planned module. Image detection requires a configured and evaluated model.' },
+            { icon: '🧪', title: 'AI Coral & Species Scanner', desc: 'Upload an image for species identification and optional local-CPU coral bleaching and plastic analysis. Add coordinates to save scan results to the map.', to: '/scanner', action: 'Open scanner →' },
             { icon: '📊', title: 'Density Reports', desc: 'Open the reef-density report to review recorded coverage statistics, filter density classes and export the visible rows as CSV.', to: '/reports/density', action: 'View density report →' },
             { icon: '📋', title: 'Research Reports', desc: 'Generate regional synthesis reports from NOAA NCEI microplastics, verified reef surveys, community photos, OBIS species, and Coral Reef Watch with PDF export.', to: '/reports/research', action: 'Generate report →' },
           ].map((feature) => {
